@@ -1,0 +1,57 @@
+{
+  "name": "react-live-view",
+  "version": "0.1.0-alpha.0",
+  "description": "Persistent server-driven React rendering",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weelink/react-live-view.git"
+  },
+  "homepage": "https://github.com/weelink/react-live-view#readme",
+  "bugs": {
+    "url": "https://github.com/weelink/react-live-view/issues"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@12.24.0",
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check .",
+    "check:write": "biome check --write .",
+    "prepublishOnly": "pnpm check && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-reconciler": "0.34.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-reconciler": "0.34.1",
+    "tsup": "9.0.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
