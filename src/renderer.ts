@@ -19,6 +19,7 @@ import { HostTree } from "./host-tree";
 import type { ReactHostProps } from "./props";
 import { normalizeHostProps } from "./props";
 
+/** Error and commit hooks connecting the synchronous renderer to its owner. */
 export interface LiveRendererOptions {
   readonly onCommit?: (commit: HostCommit) => void;
   readonly onUncaughtError?: (error: unknown) => void;
@@ -26,17 +27,28 @@ export interface LiveRendererOptions {
   readonly onRecoverableError?: (error: unknown) => void;
 }
 
+/**
+ * A persistent, synchronous React renderer intended to be owned by one session.
+ * Call unmount before releasing the session so React effect cleanup completes.
+ */
 export interface LiveRenderer {
+  /** Mounts the initial element. Mounting twice without unmounting is an error. */
   mount(element: ReactNode): void;
+  /** Replaces the root element while React preserves compatible component state. */
   render(element: ReactNode): void;
+  /** Invokes a current host handler and flushes its synchronous React updates. */
   dispatchEvent(
     nodeId: HostNodeId,
     browserEvent: string,
     eventData?: unknown,
   ): boolean;
+  /** Returns the complete current Host Tree and revision. */
   snapshot(): HostSnapshot;
+  /** Takes retained commits, leaving an empty delivery queue. */
   drainCommits(): HostCommit[];
+  /** Flushes synchronous React work and passive effects. */
   flush(): void;
+  /** Unmounts React and completes layout and passive effect cleanup. */
   unmount(): void;
 }
 
@@ -71,6 +83,12 @@ type LiveHostConfig = ReactReconciler.HostConfig<
 
 const HostTransitionContext = createContext<null>(null);
 
+/**
+ * Creates an isolated React root and its Host Tree.
+ *
+ * Version-sensitive react-reconciler calls are contained in this module so the
+ * rest of the framework does not depend on reconciler implementation details.
+ */
 export function createLiveRenderer(
   options: LiveRendererOptions = {},
 ): LiveRenderer {

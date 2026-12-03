@@ -12,38 +12,46 @@ import type { ReactNode } from "react";
 import type { HostCommit, HostNodeId, HostSnapshot } from "./host-tree";
 import type { LiveRenderer } from "./renderer";
 import { createLiveRenderer } from "./renderer";
+import { createServerEvent } from "./server-events";
 
+/** Raised when an operation requires a session whose scope has already closed. */
 export class SessionClosedError extends Schema.TaggedError<SessionClosedError>()(
   "SessionClosedError",
   {},
 ) {}
 
+/** Indicates that the caller explicitly closed this connection generation. */
 export class ConnectionClosedError extends Schema.TaggedError<ConnectionClosedError>()(
   "ConnectionClosedError",
   { generation: Schema.Number },
 ) {}
 
+/** Indicates that a newer connection became active for the same session. */
 export class ConnectionReplacedError extends Schema.TaggedError<ConnectionReplacedError>()(
   "ConnectionReplacedError",
   { generation: Schema.Number },
 ) {}
 
+/** Indicates that a slow consumer exceeded its bounded outbound queue. */
 export class ConnectionOverflowError extends Schema.TaggedError<ConnectionOverflowError>()(
   "ConnectionOverflowError",
   { generation: Schema.Number },
 ) {}
 
+/** Wraps an exception thrown by application code in a React event handler. */
 export class RendererEventError extends Schema.TaggedError<RendererEventError>()(
   "RendererEventError",
   { cause: Schema.Defect() },
 ) {}
 
+/** A normalized user interaction addressed to a host node in the session. */
 export interface ClientEvent {
   readonly nodeId: HostNodeId;
   readonly event: string;
   readonly data?: unknown;
 }
 
+/** One atomic React commit delivered to a specific connection generation. */
 export interface ServerMutations {
   readonly type: "mutations";
   readonly generation: number;
@@ -58,21 +66,29 @@ export type ConnectionReceiveError =
   | ConnectionOverflowError;
 export type DispatchEventError = SessionClosedError | RendererEventError;
 
+/** A temporary attachment to a persistent session and its React tree. */
 export interface LiveConnection {
+  /** Monotonically increasing identity used to reject stale connections. */
   readonly generation: number;
+  /** The complete tree captured atomically when this connection attached. */
   readonly snapshot: HostSnapshot;
+  /** Takes the next server message, or fails when the connection ends. */
   readonly receive: Effect.Effect<ServerMessage, ConnectionReceiveError>;
+  /** Queues an event; false means this connection is no longer active. */
   readonly dispatchEvent: (
     event: ClientEvent,
   ) => Effect.Effect<boolean, DispatchEventError>;
+  /** Closes this child scope without unmounting the session's React tree. */
   readonly close: Effect.Effect<void>;
 }
 
+/** A scoped owner of one persistent React renderer. */
 export interface LiveSession {
   readonly connect: () => Effect.Effect<LiveConnection, SessionClosedError>;
   readonly snapshot: () => Effect.Effect<HostSnapshot, SessionClosedError>;
 }
 
+/** Backpressure limits for session commands and each connection's outbound queue. */
 export interface LiveSessionOptions {
   readonly commandQueueCapacity?: number;
   readonly outboundQueueCapacity?: number;
@@ -115,6 +131,14 @@ type SessionCommand =
 const defaultCommandQueueCapacity = 64;
 const defaultOutboundQueueCapacity = 64;
 
+/**
+ * Mounts a React root as an Effect-scoped session.
+ *
+ * Connect, disconnect, snapshot, and event commands share one ordered worker.
+ * Connecting replaces the previous connection and returns a fresh snapshot;
+ * closing a connection preserves component state. Closing the surrounding
+ * Effect Scope interrupts workers, closes child connections, and unmounts React.
+ */
 export const makeLiveSession = Effect.fnUntraced(function* (
   element: ReactNode,
   options: LiveSessionOptions = {},
@@ -131,6 +155,11 @@ export const makeLiveSession = Effect.fnUntraced(function* (
   let nextGeneration = 1;
   let renderer: LiveRenderer | undefined;
 
+  /**
+   * Bridges a synchronous React commit to the active Effect queue.
+   * offerUnsafe is required here because React cannot wait for a suspended
+   * queue offer; a full queue becomes a typed connection-overflow failure.
+   */
   const onCommit = (commit: HostCommit): void => {
     const connection = activeConnection;
 
@@ -337,7 +366,7 @@ export const makeLiveSession = Effect.fnUntraced(function* (
               renderer.dispatchEvent(
                 command.event.nodeId,
                 command.event.event,
-                command.event.data,
+                createServerEvent(command.event.data),
               ),
             catch: (cause) => new RendererEventError({ cause }),
           }),

@@ -1,3 +1,14 @@
+export {
+  type BrowserRuntime,
+  BrowserRuntimeError,
+  type BrowserRuntimeOptions,
+  makeBrowserRuntime,
+} from "./browser-runtime";
+export {
+  type DomClientEvent,
+  DomMutationApplier,
+  RevisionMismatchError,
+} from "./dom-mutation-applier";
 export type {
   HostCommit,
   HostElementSnapshot,

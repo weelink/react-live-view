@@ -51,6 +51,7 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-reconciler": "0.34.1",
+    "happy-dom": "21.0.4",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2"

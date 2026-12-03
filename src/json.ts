@@ -1,3 +1,4 @@
+/** JSON-compatible values allowed in snapshots, mutations, and browser events. */
 export type JsonValue =
   | null
   | boolean
@@ -6,6 +7,13 @@ export type JsonValue =
   | readonly JsonValue[]
   | { readonly [key: string]: JsonValue };
 
+/**
+ * Validates and clones an unknown value into the protocol's JSON subset.
+ *
+ * Only finite numbers, plain objects, arrays, and primitive JSON values are
+ * accepted. Undefined object properties are omitted. The path is included in
+ * validation errors to identify the offending prop or event field.
+ */
 export function toJsonValue(value: unknown, path: string): JsonValue {
   if (
     value === null ||
@@ -48,6 +56,7 @@ export function toJsonValue(value: unknown, path: string): JsonValue {
   throw new TypeError(`${path} is not JSON-serializable`);
 }
 
+/** Creates a detached copy so later mutations cannot alter a published snapshot. */
 export function cloneJsonValue<T extends JsonValue>(value: T): T {
   return structuredClone(value);
 }

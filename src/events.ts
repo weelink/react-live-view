@@ -1,3 +1,8 @@
+/**
+ * Central mapping between React handler props and browser event names.
+ *
+ * Only events in this map are currently supported by the server renderer.
+ */
 const browserEventsByHandler: Readonly<Record<string, string>> = {
   onChange: "change",
   onClick: "click",
@@ -7,6 +12,7 @@ const browserEventsByHandler: Readonly<Record<string, string>> = {
   onSubmit: "submit",
 };
 
+/** Returns the browser event for a React handler, or rejects unsupported handlers. */
 export function browserEventForHandler(handlerName: string): string {
   const browserEvent = browserEventsByHandler[handlerName];
 
@@ -17,6 +23,7 @@ export function browserEventForHandler(handlerName: string): string {
   return browserEvent;
 }
 
+/** Finds the React handler prop registered for a browser event name. */
 export function handlerForBrowserEvent(
   browserEvent: string,
 ): string | undefined {

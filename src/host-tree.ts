@@ -3,14 +3,20 @@ import type { JsonValue } from "./json";
 import { cloneJsonValue } from "./json";
 import type { HostEventHandler, HostEventHandlers, HostProps } from "./props";
 
+/** Stable identity of a host node within one renderer session. */
 export type HostNodeId = number;
 
+/** Serializable text node included in a snapshot or insert mutation. */
 export interface HostTextSnapshot {
   readonly kind: "text";
   readonly id: HostNodeId;
   readonly text: string;
 }
 
+/**
+ * Serializable element state. Event names are exposed, but handler functions
+ * remain in the server-owned Host Tree.
+ */
 export interface HostElementSnapshot {
   readonly kind: "element";
   readonly id: HostNodeId;
@@ -28,11 +34,16 @@ export interface HostRootSnapshot {
   readonly children: readonly HostNodeSnapshot[];
 }
 
+/** A complete point-in-time tree used for initial attachment and recovery. */
 export interface HostSnapshot {
   readonly revision: number;
   readonly root: HostRootSnapshot;
 }
 
+/**
+ * A single synchronous host operation. Insert mutations also represent moves:
+ * their index is the child's final position after detaching it from its old parent.
+ */
 export type HostMutation =
   | {
       readonly type: "insert";
@@ -62,6 +73,13 @@ export type HostMutation =
       readonly events: readonly string[];
     };
 
+/**
+ * All mutations produced by one React commit.
+ *
+ * A consumer may apply the batch only when its current revision equals
+ * baseRevision. Older or duplicate batches can be ignored; gaps require a new
+ * snapshot rather than applying mutations to an inconsistent tree.
+ */
 export interface HostCommit {
   readonly baseRevision: number;
   readonly revision: number;
@@ -102,6 +120,15 @@ interface HostTreeOptions {
   readonly onCommit?: (commit: HostCommit) => void;
 }
 
+/**
+ * Owns the mutable host instances produced by one React renderer.
+ *
+ * This is deliberately a class rather than a collection of shared functions:
+ * each instance encapsulates node identity, parent links, event handlers,
+ * revisions, and pending commit state for exactly one session. The methods
+ * protect invariants such as stable moves and recursive handler cleanup. It has
+ * no dependency on Effect, the DOM, or a network transport.
+ */
 export class HostTree {
   readonly root: HostRootInstance = {
     kind: "root",
@@ -254,6 +281,7 @@ export class HostTree {
     });
   }
 
+  /** Returns the current handler only while its node is attached to this tree. */
   getEventHandler(
     nodeId: HostNodeId,
     browserEvent: string,
@@ -273,6 +301,7 @@ export class HostTree {
     return node.handlers.get(handlerName);
   }
 
+  /** Publishes all pending mutations as one revisioned batch, if any exist. */
   completeCommit(): void {
     if (this.pendingMutations.length === 0) {
       return;
@@ -290,12 +319,14 @@ export class HostTree {
     this.onCommit?.(commit);
   }
 
+  /** Removes and returns retained batches after delivery or intentional discard. */
   drainCommits(): HostCommit[] {
     const commits = this.commits;
     this.commits = [];
     return commits;
   }
 
+  /** Clones the complete current tree at its latest committed revision. */
   snapshot(): HostSnapshot {
     return {
       revision: this.revision,
