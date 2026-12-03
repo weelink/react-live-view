@@ -1,0 +1,67 @@
+{
+  "name": "@react-live-view/vite",
+  "version": "0.1.0",
+  "description": "Vite integration for React Live View applications.",
+  "license": "MIT",
+  "author": "Jeroen Weelink",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weelink/react-live-view.git",
+    "directory": "packages/vite"
+  },
+  "homepage": "https://github.com/weelink/react-live-view#readme",
+  "bugs": {
+    "url": "https://github.com/weelink/react-live-view/issues"
+  },
+  "keywords": [
+    "react",
+    "liveview",
+    "vite",
+    "server-driven-ui",
+    "vite-plugin"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "pnpm run build",
+    "build": "tsc -p tsconfig.json",
+    "pretest": "pnpm --filter @react-live-view/runtime build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@react-live-view/runtime": "workspace:*",
+    "effect": "^4.2.1",
+    "react-refresh": "^0.19.0",
+    "ws": "^8.18.3"
+  },
+  "peerDependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "vite": "catalog:"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@types/ws": "^8.18.1",
+    "jsdom": "catalog:",
+    "playwright": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

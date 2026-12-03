@@ -1,0 +1,14 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/runtime"
+    },
+    {
+      "path": "./packages/vite"
+    },
+    {
+      "path": "./apps/demo-web"
+    }
+  ]
+}
