@@ -2,7 +2,7 @@
 
 A server-driven React framework with persistent component sessions.
 
-> **Alpha status:** the current release contains the persistent React renderer, Host Tree, Effect-native sessions, an in-memory browser DOM runtime, and end-to-end WebSocket and SSE + POST connections. Long polling is still under development. APIs may change without backward compatibility.
+> **Alpha status:** the current release contains the persistent React renderer, Host Tree, Effect-native sessions, an in-memory browser DOM runtime, and end-to-end WebSocket, SSE + POST, and long-polling + POST connections. APIs may change without backward compatibility.
 
 ## Renderer example
 
@@ -49,6 +49,8 @@ Session attachments send an initial snapshot, forward mutation commits, answer s
 Browser transport connections adapt a client WebSocket or SSE stream to the same `LiveConnection` interface used by in-memory tests. They serialize event sends, track acknowledgements with Deferred values, route protocol errors to the affected event, apply recovery snapshots, and release blocked receives when closed.
 
 The SSE implementation provides a Node HTTP listener and a fetch-based client. GET requests open one scoped downstream event stream with heartbeat comments and write backpressure; POST requests validate and queue upstream events. Mutation updates are dropped while no downstream is attached, while snapshots remain available for recovery.
+
+Long polling uses the same protocol and session attachment. One outstanding poll per logical connection waits for the next batch or returns an empty batch on timeout. Queued messages are retained between polls, clients process validated batches sequentially, and request cancellation and queue cleanup are scoped through Effect.
 
 ## Development
 

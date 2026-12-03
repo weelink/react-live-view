@@ -151,8 +151,28 @@ export const ServerWireMessageSchema = Schema.Union([
   serverErrorSchema,
 ]);
 
+export const ServerWireMessageBatchSchema = Schema.Array(
+  ServerWireMessageSchema,
+);
+export const ServerWireMessageBatchJsonSchema = Schema.fromJsonString(
+  ServerWireMessageBatchSchema,
+);
+export const decodeServerWireBatch = Schema.decodeUnknownEffect(
+  ServerWireMessageBatchSchema,
+);
+export const decodeServerWireBatchJson = Schema.decodeUnknownEffect(
+  ServerWireMessageBatchJsonSchema,
+);
+export const decodeServerWireBatchJsonSync = Schema.decodeUnknownSync(
+  ServerWireMessageBatchJsonSchema,
+);
+export const encodeServerWireBatchJsonSync = Schema.encodeSync(
+  ServerWireMessageBatchJsonSchema,
+);
+
 export type ClientWireMessage = typeof ClientWireMessageSchema.Type;
 export type ServerWireMessage = typeof ServerWireMessageSchema.Type;
+export type ServerWireMessageBatch = typeof ServerWireMessageBatchSchema.Type;
 
 export const ClientWireMessageJsonSchema = Schema.fromJsonString(
   ClientWireMessageSchema,

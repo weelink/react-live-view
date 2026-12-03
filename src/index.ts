@@ -27,9 +27,24 @@ export type {
 } from "./host-tree";
 export type { JsonValue } from "./json";
 export {
+  createNodePollingRequestListener,
+  type NodePollingOptions,
+} from "./node-polling";
+export {
   createNodeSseRequestListener,
   type NodeSseOptions,
 } from "./node-sse";
+export {
+  type FetchPollingTransportOptions,
+  makeFetchPollingTransport,
+  type PollingFetch,
+  type PollingResponse,
+} from "./polling-client-transport";
+export {
+  makePollingServerTransport,
+  type PollingServerTransport,
+  type PollingServerTransportOptions,
+} from "./polling-transport";
 export type { HostProps } from "./props";
 export {
   type ClientWireMessage,
@@ -38,11 +53,15 @@ export {
   decodeClientWireJson,
   decodeClientWireJsonSync,
   decodeClientWireMessage,
+  decodeServerWireBatch,
+  decodeServerWireBatchJson,
+  decodeServerWireBatchJsonSync,
   decodeServerWireJson,
   decodeServerWireJsonSync,
   decodeServerWireMessage,
   encodeClientWireJson,
   encodeClientWireJsonSync,
+  encodeServerWireBatchJsonSync,
   encodeServerWireJson,
   encodeServerWireJsonSync,
   HostCommitSchema,
@@ -54,6 +73,9 @@ export {
   HostTextSnapshotSchema,
   protocolVersion,
   type ServerWireMessage,
+  type ServerWireMessageBatch,
+  ServerWireMessageBatchJsonSchema,
+  ServerWireMessageBatchSchema,
   ServerWireMessageJsonSchema,
   ServerWireMessageSchema,
 } from "./protocol";
