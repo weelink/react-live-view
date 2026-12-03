@@ -2,7 +2,7 @@
 
 A server-driven React framework with persistent component sessions.
 
-> **Alpha status:** the current release contains the persistent React renderer, Host Tree, Effect-native in-memory sessions, an in-memory browser DOM runtime, and a WebSocket transport adapter. Connecting sessions to network transports is still under development. APIs may change without backward compatibility.
+> **Alpha status:** the current release contains the persistent React renderer, Host Tree, Effect-native sessions, an in-memory browser DOM runtime, and WebSocket session attachments. A browser-side network attachment, SSE, and long polling are still under development. APIs may change without backward compatibility.
 
 ## Renderer example
 
@@ -43,6 +43,8 @@ The browser runtime applies snapshots and mutations directly to the DOM without 
 The versioned wire protocol uses Effect Schema to validate client events, connection generations, snapshots, and mutation batches before they reach the renderer. A generic bidirectional transport boundary and bounded in-memory transport pair provide the basis for network adapters.
 
 The WebSocket adapter works with browser-compatible sockets and Node's `ws` implementation. It validates JSON text frames synchronously at the socket boundary, applies bounded-queue backpressure, closes invalid connections with appropriate protocol codes, and releases listeners and streams through Effect scopes.
+
+Session attachments send an initial snapshot, forward mutation commits, answer snapshot requests, and dispatch validated client events. Event acknowledgements are idempotent: repeated event IDs return the cached acknowledgement without invoking application handlers again, while sequence gaps and stale generations produce protocol errors.
 
 ## Development
 

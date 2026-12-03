@@ -69,6 +69,12 @@ export {
   SessionClosedError,
 } from "./session";
 export {
+  attachSessionTransport,
+  type SessionTransportAttachment,
+  SessionTransportError,
+  type SessionTransportOptions,
+} from "./session-transport";
+export {
   type ConnectionTransport,
   type InMemoryTransportOptions,
   type InMemoryTransportPair,
