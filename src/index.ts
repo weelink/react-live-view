@@ -15,3 +15,19 @@ export {
   type LiveRenderer,
   type LiveRendererOptions,
 } from "./renderer";
+export {
+  type ClientEvent,
+  ConnectionClosedError,
+  ConnectionOverflowError,
+  type ConnectionReceiveError,
+  ConnectionReplacedError,
+  type DispatchEventError,
+  type LiveConnection,
+  type LiveSession,
+  type LiveSessionOptions,
+  makeLiveSession,
+  RendererEventError,
+  type ServerMessage,
+  type ServerMutations,
+  SessionClosedError,
+} from "./session";

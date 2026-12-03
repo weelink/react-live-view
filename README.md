@@ -2,7 +2,7 @@
 
 A server-driven React framework with persistent component sessions.
 
-> **Alpha status:** the current release contains the persistent React renderer and Host Tree spike. Sessions, browser transports, and the browser DOM runtime are still under development. APIs may change without backward compatibility.
+> **Alpha status:** the current release contains the persistent React renderer, Host Tree, and Effect-native in-memory sessions. Network transports and the browser DOM runtime are still under development. APIs may change without backward compatibility.
 
 ## Renderer example
 
@@ -35,6 +35,8 @@ renderer.unmount();
 ```
 
 The renderer executes ordinary React function components and hooks, maintains stable host-node IDs, emits atomic mutation commits, and runs React effect cleanup when unmounted.
+
+Effect-native in-memory sessions add ordered event processing, scoped connection lifetimes, connection generations, reconnect snapshots, bounded outbound queues, and preserved React state across disconnects.
 
 ## Development
 
