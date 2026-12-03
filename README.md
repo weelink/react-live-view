@@ -52,6 +52,8 @@ The SSE implementation provides a Node HTTP listener and a fetch-based client. G
 
 Long polling uses the same protocol and session attachment. One outstanding poll per logical connection waits for the next batch or returns an empty batch on timeout. Queued messages are retained between polls, clients process validated batches sequentially, and request cancellation and queue cleanup are scoped through Effect.
 
+`LiveSessionStore` is an Effect service with Layer-based configuration. It owns independent session scopes, assigns stable session IDs and cryptographic resume tokens, tracks active connection generations, expires disconnected sessions, enforces capacity limits, and unmounts React effects when the store closes.
+
 ## Development
 
 ```sh

@@ -102,6 +102,15 @@ export {
   SessionClosedError,
 } from "./session";
 export {
+  LiveSessionStore,
+  type LiveSessionStoreOptions,
+  type ManagedLiveSession,
+  SessionExpiredError,
+  SessionLimitError,
+  SessionNotFoundError,
+  SessionStoreClosedError,
+} from "./session-store";
+export {
   attachSessionTransport,
   type SessionTransportAttachment,
   SessionTransportError,
