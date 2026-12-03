@@ -116,6 +116,8 @@ const serverSnapshotSchema = Schema.Struct({
   type: Schema.Literals(["snapshot"]),
   protocolVersion: versionSchema,
   generation: generationSchema,
+  sessionId: Schema.optionalKey(Schema.String),
+  resumeToken: Schema.optionalKey(Schema.String),
   snapshot: HostSnapshotSchema,
 });
 

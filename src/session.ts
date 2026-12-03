@@ -63,6 +63,8 @@ export interface ServerMutations {
 export interface ServerSnapshot {
   readonly type: "snapshot";
   readonly generation: number;
+  readonly sessionId?: string;
+  readonly resumeToken?: string;
   readonly snapshot: HostSnapshot;
 }
 
@@ -158,6 +160,7 @@ export const makeLiveSession = Effect.fnUntraced(function* (
   const commands = yield* Queue.bounded<SessionCommand>(
     options.commandQueueCapacity ?? defaultCommandQueueCapacity,
   );
+  const sessionStopped = yield* Deferred.make<void>();
   yield* Effect.addFinalizer(() =>
     Queue.shutdown(commands).pipe(Effect.asVoid),
   );
@@ -203,7 +206,7 @@ export const makeLiveSession = Effect.fnUntraced(function* (
   renderer = yield* Effect.acquireRelease(
     Effect.sync(() => createLiveRenderer({ onCommit })),
     (resource) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         const connection = activeConnection;
         activeConnection = null;
 
@@ -214,6 +217,7 @@ export const makeLiveSession = Effect.fnUntraced(function* (
           );
         }
 
+        yield* Deferred.succeed(sessionStopped, undefined).pipe(Effect.asVoid);
         resource.unmount();
       }),
   );
@@ -226,6 +230,11 @@ export const makeLiveSession = Effect.fnUntraced(function* (
   const closeConnection = Effect.fnUntraced(function* (
     connection: ActiveConnection,
   ) {
+    if (Deferred.isDoneUnsafe(sessionStopped)) {
+      yield* Scope.close(connection.scope, Exit.void);
+      return;
+    }
+
     const reply = yield* Deferred.make<void>();
     const accepted = yield* Queue.offer(commands, {
       type: "disconnect",
@@ -238,7 +247,12 @@ export const makeLiveSession = Effect.fnUntraced(function* (
       return;
     }
 
-    yield* Deferred.await(reply);
+    yield* Effect.raceFirst(
+      Deferred.await(reply),
+      Deferred.await(sessionStopped).pipe(
+        Effect.andThen(Scope.close(connection.scope, Exit.void)),
+      ),
+    );
   });
 
   const dispatchEvent = Effect.fnUntraced(function* (

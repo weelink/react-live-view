@@ -22,6 +22,10 @@ export class BrowserTransportError extends Schema.TaggedError<BrowserTransportEr
 
 export interface BrowserTransportConnection
   extends LiveConnection<BrowserTransportError, BrowserTransportError> {
+  /** Session identity supplied by a routed server, when available. */
+  readonly sessionId?: string;
+  /** Secret resume credential supplied by a routed server, when available. */
+  readonly resumeToken?: string;
   /** Sends a snapshot request to the server for revision recovery. */
   readonly requestSnapshot: Effect.Effect<void, BrowserTransportError>;
 }
@@ -233,6 +237,10 @@ export const makeBrowserTransportConnection = Effect.fnUntraced(function* (
   return {
     generation,
     snapshot: first.snapshot,
+    ...(first.sessionId === undefined ? {} : { sessionId: first.sessionId }),
+    ...(first.resumeToken === undefined
+      ? {}
+      : { resumeToken: first.resumeToken }),
     receive: Queue.take(messages),
     dispatchEvent,
     requestSnapshot,

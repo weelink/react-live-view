@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Exit, Schema, Scope, Stream } from "effect";
 import type { ClientWireMessage } from "./protocol";
 import { protocolVersion } from "./protocol";
 import type { LiveSession } from "./session";
@@ -35,15 +35,19 @@ const acknowledgementHistoryLimit = 1024;
  * The attachment sends an initial snapshot, forwards commits, dispatches valid
  * client events, acknowledges them, and answers snapshot requests. Repeated
  * event IDs are acknowledged without executing application handlers again.
+ *
+ * Each attachment owns a child scope. Its external supervisor closes that scope
+ * when either side ends, stopping workers before releasing the in-memory
+ * connection and preventing teardown deadlocks.
  */
 export const attachSessionTransport = Effect.fnUntraced(function* (
   session: LiveSession,
   transport: ConnectionTransport,
   options: SessionTransportOptions = {},
 ) {
-  const connection = yield* Effect.acquireRelease(
-    session.connect(),
-    (resource) => resource.close,
+  const attachmentScope = yield* Scope.fork(yield* Effect.scope);
+  const connection = yield* Scope.provide(attachmentScope)(
+    Effect.acquireRelease(session.connect(), (resource) => resource.close),
   );
   const generation = connection.generation;
   const acknowledgements = new Map<string, EventAcknowledgement>();
@@ -210,29 +214,24 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
 
   yield* sendSnapshot(connection.snapshot);
 
-  const supervise = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.ensuring(connection.close),
-      Effect.onError((cause) =>
-        Effect.sync(() => {
-          if (!(cause instanceof SessionClosedError)) {
-            options.onError?.(
-              new SessionTransportError({ operation: "worker", cause }),
-            );
-          }
-        }),
-      ),
-    );
-
-  yield* supervise(incoming).pipe(
-    Effect.forkScoped({ startImmediately: true }),
-  );
-  yield* supervise(outgoing).pipe(
+  yield* Scope.provide(attachmentScope)(
+    Effect.raceFirst(incoming, outgoing),
+  ).pipe(
+    Effect.onError((cause) =>
+      Effect.sync(() => {
+        if (!(cause instanceof SessionClosedError)) {
+          options.onError?.(
+            new SessionTransportError({ operation: "worker", cause }),
+          );
+        }
+      }),
+    ),
+    Effect.ensuring(Scope.close(attachmentScope, Exit.void)),
     Effect.forkScoped({ startImmediately: true }),
   );
 
   return {
     generation,
-    close: connection.close,
+    close: Scope.close(attachmentScope, Exit.void),
   } satisfies SessionTransportAttachment;
 });

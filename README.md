@@ -54,6 +54,8 @@ Long polling uses the same protocol and session attachment. One outstanding poll
 
 `LiveSessionStore` is an Effect service with Layer-based configuration. It owns independent session scopes, assigns stable session IDs and cryptographic resume tokens, tracks active connection generations, expires disconnected sessions, enforces capacity limits, and unmounts React effects when the store closes.
 
+`LiveServer` composes the store with transport adapters. It creates or resumes application sessions and returns routed WebSocket, SSE, or polling connections and Node listeners. Routed snapshots include optional session IDs and resume tokens so clients can reconnect with preserved React state. Attachment supervision and session-stop fallbacks ensure transport workers and connection scopes close without teardown deadlocks.
+
 ## Development
 
 ```sh

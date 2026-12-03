@@ -27,6 +27,14 @@ export type {
 } from "./host-tree";
 export type { JsonValue } from "./json";
 export {
+  LiveServer,
+  type LiveServerError,
+  type LiveServerOptions,
+  type RoutedPollingConnection,
+  type RoutedSseConnection,
+  type RoutedTransport,
+} from "./live-server";
+export {
   createNodePollingRequestListener,
   type NodePollingOptions,
 } from "./node-polling";
