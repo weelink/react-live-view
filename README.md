@@ -2,7 +2,7 @@
 
 A server-driven React framework with persistent component sessions.
 
-> **Alpha status:** the current release contains the persistent React renderer, Host Tree, Effect-native sessions, an in-memory browser DOM runtime, and WebSocket session attachments. A browser-side network attachment, SSE, and long polling are still under development. APIs may change without backward compatibility.
+> **Alpha status:** the current release contains the persistent React renderer, Host Tree, Effect-native sessions, an in-memory browser DOM runtime, and end-to-end WebSocket and SSE + POST connections. Long polling is still under development. APIs may change without backward compatibility.
 
 ## Renderer example
 
@@ -45,6 +45,10 @@ The versioned wire protocol uses Effect Schema to validate client events, connec
 The WebSocket adapter works with browser-compatible sockets and Node's `ws` implementation. It validates JSON text frames synchronously at the socket boundary, applies bounded-queue backpressure, closes invalid connections with appropriate protocol codes, and releases listeners and streams through Effect scopes.
 
 Session attachments send an initial snapshot, forward mutation commits, answer snapshot requests, and dispatch validated client events. Event acknowledgements are idempotent: repeated event IDs return the cached acknowledgement without invoking application handlers again, while sequence gaps and stale generations produce protocol errors.
+
+Browser transport connections adapt a client WebSocket or SSE stream to the same `LiveConnection` interface used by in-memory tests. They serialize event sends, track acknowledgements with Deferred values, route protocol errors to the affected event, apply recovery snapshots, and release blocked receives when closed.
+
+The SSE implementation provides a Node HTTP listener and a fetch-based client. GET requests open one scoped downstream event stream with heartbeat comments and write backpressure; POST requests validate and queue upstream events. Mutation updates are dropped while no downstream is attached, while snapshots remain available for recovery.
 
 ## Development
 

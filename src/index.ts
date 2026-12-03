@@ -5,6 +5,12 @@ export {
   makeBrowserRuntime,
 } from "./browser-runtime";
 export {
+  type BrowserConnectionTransport,
+  type BrowserTransportConnection,
+  BrowserTransportError,
+  makeBrowserTransportConnection,
+} from "./browser-transport";
+export {
   type DomClientEvent,
   DomMutationApplier,
   RevisionMismatchError,
@@ -20,6 +26,10 @@ export type {
   HostTextSnapshot,
 } from "./host-tree";
 export type { JsonValue } from "./json";
+export {
+  createNodeSseRequestListener,
+  type NodeSseOptions,
+} from "./node-sse";
 export type { HostProps } from "./props";
 export {
   type ClientWireMessage,
@@ -66,6 +76,7 @@ export {
   RendererEventError,
   type ServerMessage,
   type ServerMutations,
+  type ServerSnapshot,
   SessionClosedError,
 } from "./session";
 export {
@@ -74,6 +85,24 @@ export {
   SessionTransportError,
   type SessionTransportOptions,
 } from "./session-transport";
+export {
+  decodeSseMessages,
+  encodeSseMessage,
+  type SseByteStream,
+  type SseStreamReader,
+  toSseByteStream,
+} from "./sse";
+export {
+  type FetchSseTransportOptions,
+  makeFetchSseTransport,
+  type SseFetch,
+  type SseResponse,
+} from "./sse-client-transport";
+export {
+  makeSseServerTransport,
+  type SseServerTransport,
+  type SseServerTransportOptions,
+} from "./sse-transport";
 export {
   type ConnectionTransport,
   type InMemoryTransportOptions,

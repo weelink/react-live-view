@@ -57,7 +57,12 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
       snapshot,
     });
 
-  const sendError = (code: string, message: string, retryable: boolean) =>
+  const sendError = (
+    code: string,
+    message: string,
+    retryable: boolean,
+    eventId?: string,
+  ) =>
     transport.send({
       type: "error",
       protocolVersion,
@@ -65,6 +70,7 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
       code,
       message,
       retryable,
+      ...(eventId === undefined ? {} : { eventId }),
     });
 
   const sendAcknowledgement = (eventId: string, handled: boolean) =>
@@ -99,6 +105,7 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
         "stale-connection",
         "The event belongs to a different connection generation",
         true,
+        message.eventId,
       );
       return;
     }
@@ -111,6 +118,7 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
           "event-id-conflict",
           "The event ID was already used with a different sequence",
           false,
+          message.eventId,
         );
         return;
       }
@@ -124,6 +132,7 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
         "event-sequence",
         `Expected sequence ${lastSequence + 1}, received ${message.sequence}`,
         true,
+        message.eventId,
       );
       return;
     }
@@ -145,6 +154,7 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
               ? "The React event handler failed"
               : "The live session is closed",
             false,
+            message.eventId,
           ).pipe(Effect.as({ type: "error" } as const)),
         ),
       );
@@ -184,14 +194,18 @@ export const attachSessionTransport = Effect.fnUntraced(function* (
 
   const outgoing = Stream.fromEffect(connection.receive).pipe(
     Stream.forever,
-    Stream.runForEach((message) =>
-      transport.send({
+    Stream.runForEach((message) => {
+      if (message.type !== "mutations") {
+        return Effect.void;
+      }
+
+      return transport.send({
         type: "mutations",
         protocolVersion,
         generation,
         commit: message.commit,
-      }),
-    ),
+      });
+    }),
   );
 
   yield* sendSnapshot(connection.snapshot);

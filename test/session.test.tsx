@@ -81,6 +81,9 @@ describe("Effect-native live session", () => {
           ).toBe(true);
 
           const message = yield* connection.receive;
+          if (message.type !== "mutations") {
+            throw new Error("Expected a mutation commit");
+          }
           expect(message.type).toBe("mutations");
           expect(message.generation).toBe(connection.generation);
           expect(message.commit.mutations).toContainEqual({
@@ -113,6 +116,13 @@ describe("Effect-native live session", () => {
           );
           const firstCommit = yield* connection.receive;
           const secondCommit = yield* connection.receive;
+
+          if (
+            firstCommit.type !== "mutations" ||
+            secondCommit.type !== "mutations"
+          ) {
+            throw new Error("Expected two mutation commits");
+          }
 
           expect(results).toEqual([true, true]);
           expect(secondCommit.commit.baseRevision).toBe(

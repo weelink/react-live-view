@@ -10,6 +10,7 @@ import {
 } from "effect";
 import type { ReactNode } from "react";
 import type { HostCommit, HostNodeId, HostSnapshot } from "./host-tree";
+import type { JsonValue } from "./json";
 import type { LiveRenderer } from "./renderer";
 import { createLiveRenderer } from "./renderer";
 import { createServerEvent } from "./server-events";
@@ -48,7 +49,7 @@ export class RendererEventError extends Schema.TaggedError<RendererEventError>()
 export interface ClientEvent {
   readonly nodeId: HostNodeId;
   readonly event: string;
-  readonly data?: unknown;
+  readonly data?: JsonValue;
 }
 
 /** One atomic React commit delivered to a specific connection generation. */
@@ -58,7 +59,14 @@ export interface ServerMutations {
   readonly commit: HostCommit;
 }
 
-export type ServerMessage = ServerMutations;
+/** A complete recovery snapshot delivered to a specific connection generation. */
+export interface ServerSnapshot {
+  readonly type: "snapshot";
+  readonly generation: number;
+  readonly snapshot: HostSnapshot;
+}
+
+export type ServerMessage = ServerMutations | ServerSnapshot;
 export type ConnectionReceiveError =
   | SessionClosedError
   | ConnectionClosedError
@@ -67,17 +75,20 @@ export type ConnectionReceiveError =
 export type DispatchEventError = SessionClosedError | RendererEventError;
 
 /** A temporary attachment to a persistent session and its React tree. */
-export interface LiveConnection {
+export interface LiveConnection<
+  ReceiveError = ConnectionReceiveError,
+  DispatchError = DispatchEventError,
+> {
   /** Monotonically increasing identity used to reject stale connections. */
   readonly generation: number;
   /** The complete tree captured atomically when this connection attached. */
   readonly snapshot: HostSnapshot;
   /** Takes the next server message, or fails when the connection ends. */
-  readonly receive: Effect.Effect<ServerMessage, ConnectionReceiveError>;
+  readonly receive: Effect.Effect<ServerMessage, ReceiveError>;
   /** Queues an event; false means this connection is no longer active. */
   readonly dispatchEvent: (
     event: ClientEvent,
-  ) => Effect.Effect<boolean, DispatchEventError>;
+  ) => Effect.Effect<boolean, DispatchError>;
   /** Closes this child scope without unmounting the session's React tree. */
   readonly close: Effect.Effect<void>;
 }

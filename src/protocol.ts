@@ -141,6 +141,7 @@ const serverErrorSchema = Schema.Struct({
   code: Schema.String,
   message: Schema.String,
   retryable: Schema.Boolean,
+  eventId: Schema.optionalKey(Schema.String),
 });
 
 export const ServerWireMessageSchema = Schema.Union([

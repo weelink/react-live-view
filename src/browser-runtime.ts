@@ -15,7 +15,7 @@ export class BrowserRuntimeError extends Schema.TaggedError<BrowserRuntimeError>
 /** DOM root, in-memory connection, and error reporting for one browser runtime. */
 export interface BrowserRuntimeOptions {
   readonly root: Element;
-  readonly connection: LiveConnection;
+  readonly connection: LiveConnection<unknown, unknown>;
   readonly eventQueueCapacity?: number;
   readonly onError?: (error: BrowserRuntimeError) => void;
 }
@@ -105,9 +105,19 @@ export const makeBrowserRuntime = Effect.fnUntraced(function* (
     Stream.forever,
     Stream.runForEach((message) =>
       Effect.try({
-        try: () => applier.applyCommit(message.commit),
+        try: () => {
+          if (message.type === "snapshot") {
+            applier.applySnapshot(message.snapshot);
+            return;
+          }
+
+          applier.applyCommit(message.commit);
+        },
         catch: (cause) =>
-          new BrowserRuntimeError({ operation: "mutation", cause }),
+          new BrowserRuntimeError({
+            operation: message.type === "snapshot" ? "snapshot" : "mutation",
+            cause,
+          }),
       }),
     ),
     Effect.catch((error) =>
