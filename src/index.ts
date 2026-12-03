@@ -22,6 +22,28 @@ export type {
 export type { JsonValue } from "./json";
 export type { HostProps } from "./props";
 export {
+  type ClientWireMessage,
+  ClientWireMessageJsonSchema,
+  ClientWireMessageSchema,
+  decodeClientWireJson,
+  decodeClientWireMessage,
+  decodeServerWireJson,
+  decodeServerWireMessage,
+  encodeClientWireJson,
+  encodeServerWireJson,
+  HostCommitSchema,
+  HostElementSnapshotSchema,
+  HostMutationSchema,
+  HostNodeSnapshotSchema,
+  HostRootSnapshotSchema,
+  HostSnapshotSchema,
+  HostTextSnapshotSchema,
+  protocolVersion,
+  type ServerWireMessage,
+  ServerWireMessageJsonSchema,
+  ServerWireMessageSchema,
+} from "./protocol";
+export {
   createLiveRenderer,
   type LiveRenderer,
   type LiveRendererOptions,
@@ -42,3 +64,10 @@ export {
   type ServerMutations,
   SessionClosedError,
 } from "./session";
+export {
+  type ConnectionTransport,
+  type InMemoryTransportOptions,
+  type InMemoryTransportPair,
+  makeInMemoryTransportPair,
+  TransportError,
+} from "./transport";

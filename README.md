@@ -40,6 +40,8 @@ Effect-native in-memory sessions add ordered event processing, scoped connection
 
 The browser runtime applies snapshots and mutations directly to the DOM without React DOM. It queues native events through Effect, normalizes browser event data, supports controlled inputs and declarative submit prevention, and preserves DOM nodes and listeners across keyed moves.
 
+The versioned wire protocol uses Effect Schema to validate client events, connection generations, snapshots, and mutation batches before they reach the renderer. A generic bidirectional transport boundary and bounded in-memory transport pair provide the basis for WebSocket, SSE, and long-polling adapters.
+
 ## Development
 
 ```sh
