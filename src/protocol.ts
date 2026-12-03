@@ -184,3 +184,20 @@ export const encodeClientWireJson = Schema.encodeEffect(
 export const encodeServerWireJson = Schema.encodeEffect(
   ServerWireMessageJsonSchema,
 );
+
+/** Synchronously parses and validates a client JSON frame at a socket callback boundary. */
+export const decodeClientWireJsonSync = Schema.decodeUnknownSync(
+  ClientWireMessageJsonSchema,
+);
+/** Synchronously parses and validates a server JSON frame at a socket callback boundary. */
+export const decodeServerWireJsonSync = Schema.decodeUnknownSync(
+  ServerWireMessageJsonSchema,
+);
+/** Synchronously encodes a client message for an open socket. */
+export const encodeClientWireJsonSync = Schema.encodeSync(
+  ClientWireMessageJsonSchema,
+);
+/** Synchronously encodes a server message for an open socket. */
+export const encodeServerWireJsonSync = Schema.encodeSync(
+  ServerWireMessageJsonSchema,
+);

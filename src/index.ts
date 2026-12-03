@@ -26,11 +26,15 @@ export {
   ClientWireMessageJsonSchema,
   ClientWireMessageSchema,
   decodeClientWireJson,
+  decodeClientWireJsonSync,
   decodeClientWireMessage,
   decodeServerWireJson,
+  decodeServerWireJsonSync,
   decodeServerWireMessage,
   encodeClientWireJson,
+  encodeClientWireJsonSync,
   encodeServerWireJson,
+  encodeServerWireJsonSync,
   HostCommitSchema,
   HostElementSnapshotSchema,
   HostMutationSchema,
@@ -71,3 +75,12 @@ export {
   makeInMemoryTransportPair,
   TransportError,
 } from "./transport";
+export {
+  makeClientWebSocketTransport,
+  makeServerWebSocketTransport,
+  makeWebSocketTransport,
+  type WebSocketAdapterOptions,
+  type WebSocketLike,
+  type WebSocketMessageEvent,
+  type WebSocketTransportOptions,
+} from "./websocket-transport";
