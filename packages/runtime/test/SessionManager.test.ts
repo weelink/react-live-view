@@ -1,6 +1,7 @@
-import { Effect, Option } from 'effect';
+import { Effect, Exit, Layer, Option, Scope } from 'effect';
 import { describe, expect, it } from 'vitest';
 
+import { SessionFactory } from '../src/session/SessionFactory.js';
 import { SessionManager } from '../src/session/SessionManager.js';
 
 describe('SessionManager', () => {
@@ -70,6 +71,111 @@ describe('SessionManager', () => {
     const result = await Effect.runPromise(program);
 
     expect(Option.isNone(result)).toBe(true);
+  });
+
+  it('releases factory resources when a session closes', async () => {
+    let finalized = 0;
+
+    const factoryLayer = Layer.succeed(
+      SessionFactory,
+      SessionFactory.of({
+        make: (id) =>
+          Effect.gen(function* () {
+            const scope = yield* Scope.Scope;
+            yield* Scope.addFinalizer(
+              scope,
+              Effect.sync(() => {
+                finalized += 1;
+              })
+            );
+
+            return { id };
+          }),
+      })
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        const id = yield* manager.create();
+
+        expect(finalized).toBe(0);
+        yield* manager.close(id);
+        expect(finalized).toBe(1);
+      }).pipe(Effect.provide(SessionManager.layerWithFactory(factoryLayer)))
+    );
+
+    await Effect.runPromise(program);
+  });
+
+  it('closes the session scope when factory initialization fails', async () => {
+    let finalized = 0;
+
+    const factoryLayer = Layer.succeed(
+      SessionFactory,
+      SessionFactory.of({
+        make: () =>
+          Effect.gen(function* () {
+            const scope = yield* Scope.Scope;
+            yield* Scope.addFinalizer(
+              scope,
+              Effect.sync(() => {
+                finalized += 1;
+              })
+            );
+
+            return yield* Effect.fail(new Error('Factory initialization failed'));
+          }),
+      })
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        yield* manager.create();
+      }).pipe(Effect.provide(SessionManager.layerWithFactory(factoryLayer)))
+    );
+
+    const exit = await Effect.runPromise(Effect.exit(program));
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(finalized).toBe(1);
+  });
+
+  it('initializes sessions concurrently', async () => {
+    let active = 0;
+    let maximumActive = 0;
+
+    const factoryLayer = Layer.succeed(
+      SessionFactory,
+      SessionFactory.of({
+        make: (id) =>
+          Effect.gen(function* () {
+            active += 1;
+            maximumActive = Math.max(maximumActive, active);
+
+            yield* Effect.sleep('20 millis');
+
+            active -= 1;
+            return { id };
+          }),
+      })
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+
+        yield* Effect.all(
+          Array.from({ length: 10 }, () => manager.create()),
+          { concurrency: 'unbounded' }
+        );
+      }).pipe(Effect.provide(SessionManager.layerWithFactory(factoryLayer)))
+    );
+
+    await Effect.runPromise(program);
+
+    expect(maximumActive).toBeGreaterThan(1);
   });
 
   it('handles concurrent session creation', async () => {
