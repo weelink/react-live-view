@@ -1,4 +1,5 @@
 # Architecture Foundations
+
 ## React Execution and State Synchronization
 
 **Status:** Initial architectural proposal  
@@ -48,7 +49,7 @@ The browser does not maintain a duplicate React tree for server components. It m
 Components can opt into browser-side execution through a client module boundary, for example:
 
 ```tsx
-"use client";
+'use client';
 ```
 
 Client components execute in the browser and have their own React lifecycle.
@@ -159,10 +160,9 @@ The state object allows developers to choose how much synchronization informatio
 For example:
 
 ```tsx
-const [theme, setTheme] = useSyncState("light");
+const [theme, setTheme] = useSyncState('light');
 
-const displayedTheme =
-  theme.optimisticValue ?? theme.value;
+const displayedTheme = theme.optimisticValue ?? theme.value;
 ```
 
 Alternatively, a component can use only the last confirmed value.
@@ -190,7 +190,7 @@ The server is authoritative.
 **Client component:**
 
 ```tsx
-"use client";
+'use client';
 
 function Counter() {
   const [count, setCount] = useSyncState(0);

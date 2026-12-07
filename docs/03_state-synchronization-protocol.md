@@ -11,6 +11,7 @@ The protocol is designed around a simple principle:
 The protocol synchronizes complete state values rather than individual operations or event histories.
 
 It supports:
+
 - Initial synchronization
 - State proposals
 - Authoritative state publications
@@ -31,6 +32,7 @@ Ownership is determined by the execution environment:
 The owner maintains the authoritative state and its revision.
 
 The non-owner maintains:
+
 - Its last known authoritative value
 - Its last known authoritative revision
 - An optional optimistic value representing its latest local proposal
@@ -157,7 +159,7 @@ if (publication.revision >= state.revision) {
   state = {
     value: publication.value,
     revision: publication.revision,
-    status: "synchronized"
+    status: 'synchronized',
   };
 }
 ```
@@ -189,9 +191,9 @@ Every call to the state setter follows normal React semantics.
 For example:
 
 ```tsx
-setCount(c => c + 1);
-setCount(c => c + 1);
-setCount(c => c + 1);
+setCount((c) => c + 1);
+setCount((c) => c + 1);
+setCount((c) => c + 1);
 ```
 
 If the initial value is `0`, React processes the updates and produces `3`.

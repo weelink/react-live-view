@@ -79,18 +79,16 @@ interface SyncBindingBase<T> {
 }
 
 interface SyncSynchronized<T> extends SyncBindingBase<T> {
-  status: "synchronized";
+  status: 'synchronized';
 }
 
 interface SyncPending<T> extends SyncBindingBase<T> {
   optimisticValue: T;
   updateId: string;
-  status: "pending";
+  status: 'pending';
 }
 
-type SyncBinding<T> =
-  | SyncSynchronized<T>
-  | SyncPending<T>;
+type SyncBinding<T> = SyncSynchronized<T> | SyncPending<T>;
 ```
 
 ### Fields
