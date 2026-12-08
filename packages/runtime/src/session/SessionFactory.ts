@@ -1,5 +1,6 @@
-import { Context, Effect, Layer, type Scope } from 'effect';
+import { Context, Effect, Layer, Scope } from 'effect';
 
+import { createReactRenderer } from '../renderer/ReactRenderer.js';
 import type { Session } from './Session.js';
 import type { SessionId } from './SessionId.js';
 
@@ -26,14 +27,24 @@ export class SessionFactory extends Context.Service<
   /**
    * Provides the default session factory.
    *
-   * The default implementation creates the session value without acquiring
-   * additional resources. Runtime subsystems can extend this factory as
-   * session initialization is implemented.
+   * Each session receives its own persistent React renderer. The renderer
+   * is unmounted when the session scope is closed.
    */
   static readonly layer = Layer.succeed(
     SessionFactory,
     SessionFactory.of({
-      make: (id) => Effect.succeed({ id }),
+      make: (id) =>
+        Effect.gen(function* () {
+          const scope = yield* Scope.Scope;
+          const renderer = yield* Effect.sync(() => createReactRenderer());
+
+          yield* Scope.addFinalizer(
+            scope,
+            Effect.sync(() => renderer.unmount())
+          );
+
+          return { id, renderer };
+        }),
     })
   );
 }
