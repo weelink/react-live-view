@@ -28,11 +28,45 @@ describe('ProtocolMessageSchema', () => {
             type: 'element',
             tagName: 'div',
             props: {},
-            events: [],
+            events: [
+              {
+                id: 'node-1:onClick',
+                propName: 'onClick',
+              },
+            ],
             children: [],
           },
         },
       ],
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it('decodes a client event message with a React event-prop binding', () => {
+    const result = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-event',
+      bindingId: 'node-1:onClick',
+      event: {
+        type: 'click',
+        target: {
+          nodeId: 'node-1',
+          tagName: 'button',
+        },
+        currentTarget: {
+          nodeId: 'node-1',
+          tagName: 'button',
+        },
+        button: 0,
+        buttons: 1,
+        clientX: 10,
+        clientY: 20,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+      },
     });
 
     expect(result.ok).toBe(true);
@@ -116,7 +150,7 @@ describe('ProtocolMessageSchema', () => {
     const result = decodeProtocolMessage({
       protocolVersion: PROTOCOL_VERSION,
       type: 'client-event',
-      bindingId: 'node-1:click',
+      bindingId: 'node-1:onClick',
       event: {
         type: 'click',
         target: {

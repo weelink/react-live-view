@@ -67,19 +67,20 @@ describe('createHostTreeSnapshot', () => {
     expect(Object.isFrozen(snapshot.root[0].children)).toBe(true);
   });
 
-  it('converts React event props into native event bindings', () => {
+  it('creates an independent binding for each React event prop', () => {
     const tree = makeHostTree();
     const rootId = makeHostNodeId();
 
     insert(tree, null, {
       id: rootId,
       kind: 'element',
-      tagName: 'button',
+      tagName: 'input',
       props: {
-        type: 'button',
+        type: 'checkbox',
       },
       events: {
         onClick: () => undefined,
+        onChange: () => undefined,
       },
       children: [],
     });
@@ -90,59 +91,23 @@ describe('createHostTreeSnapshot', () => {
       type: 'element',
       events: [
         {
-          id: `${rootId}:click`,
-          eventType: 'click',
+          id: `${rootId}:onClick`,
+          propName: 'onClick',
+        },
+        {
+          id: `${rootId}:onChange`,
+          propName: 'onChange',
         },
       ],
     });
   });
 
-  it('maps onChange to the native event appropriate for the element', () => {
+  it('creates separate bindings for input and change props', () => {
     const tree = makeHostTree();
     const inputId = makeHostNodeId();
-    const selectId = makeHostNodeId();
 
     insert(tree, null, {
       id: inputId,
-      kind: 'element',
-      tagName: 'input',
-      props: {
-        type: 'text',
-      },
-      events: {
-        onChange: () => undefined,
-      },
-      children: [],
-    });
-
-    insert(tree, null, {
-      id: selectId,
-      kind: 'element',
-      tagName: 'select',
-      props: {},
-      events: {
-        onChange: () => undefined,
-      },
-      children: [],
-    });
-
-    const snapshot = createHostTreeSnapshot(tree);
-
-    expect(snapshot.root[0]).toMatchObject({
-      events: [{ id: `${inputId}:input`, eventType: 'input' }],
-    });
-
-    expect(snapshot.root[1]).toMatchObject({
-      events: [{ id: `${selectId}:change`, eventType: 'change' }],
-    });
-  });
-
-  it('emits only one binding when multiple React props map to the same native event', () => {
-    const tree = makeHostTree();
-    const rootId = makeHostNodeId();
-
-    insert(tree, null, {
-      id: rootId,
       kind: 'element',
       tagName: 'input',
       props: {
@@ -158,8 +123,51 @@ describe('createHostTreeSnapshot', () => {
     const snapshot = createHostTreeSnapshot(tree);
 
     expect(snapshot.root[0]).toMatchObject({
-      events: [{ id: `${rootId}:input`, eventType: 'input' }],
+      events: [
+        {
+          id: `${inputId}:onInput`,
+          propName: 'onInput',
+        },
+        {
+          id: `${inputId}:onChange`,
+          propName: 'onChange',
+        },
+      ],
     });
+  });
+
+  it('does not include event handler functions in the serialized snapshot', () => {
+    const tree = makeHostTree();
+    const rootId = makeHostNodeId();
+    const onClick = () => undefined;
+
+    insert(tree, null, {
+      id: rootId,
+      kind: 'element',
+      tagName: 'button',
+      props: {
+        type: 'button',
+      },
+      events: {
+        onClick,
+      },
+      children: [],
+    });
+
+    const snapshot = createHostTreeSnapshot(tree);
+    const root = snapshot.root[0];
+
+    expect(root).toMatchObject({
+      type: 'element',
+      events: [
+        {
+          id: `${rootId}:onClick`,
+          propName: 'onClick',
+        },
+      ],
+    });
+
+    expect(JSON.stringify(snapshot)).not.toContain('onClick()');
   });
 
   it('rejects unsupported React event props', () => {

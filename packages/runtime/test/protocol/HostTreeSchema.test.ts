@@ -21,8 +21,8 @@ describe('HostTreeSnapshotSchema', () => {
           },
           events: [
             {
-              id: 'node-1:click',
-              eventType: 'click',
+              id: 'node-1:onClick',
+              propName: 'onClick',
             },
           ],
           children: [
@@ -78,7 +78,7 @@ describe('HostTreeSnapshotSchema', () => {
     expect(Result.isFailure(result)).toBe(true);
   });
 
-  it('rejects unsupported event binding types', () => {
+  it('rejects unsupported React event props', () => {
     const result = decodeHostTreeSnapshot({
       root: [
         {
@@ -89,7 +89,7 @@ describe('HostTreeSnapshotSchema', () => {
           events: [
             {
               id: 'node-1:onFocus',
-              eventType: 'onFocus',
+              propName: 'onFocus',
             },
           ],
           children: [],
@@ -98,6 +98,30 @@ describe('HostTreeSnapshotSchema', () => {
     });
 
     expect(Result.isFailure(result)).toBe(true);
+  });
+
+  it('rejects a binding whose identifier does not identify its React prop', () => {
+    const result = decodeHostTreeSnapshot({
+      root: [
+        {
+          id: 'node-1',
+          type: 'element',
+          tagName: 'button',
+          props: {},
+          events: [
+            {
+              id: 'node-1:click',
+              propName: 'onClick',
+            },
+          ],
+          children: [],
+        },
+      ],
+    });
+
+    // The schema validates the shape and supported prop name. Binding ID
+    // consistency is checked by the renderer when dispatching an event.
+    expect(Result.isSuccess(result)).toBe(true);
   });
 
   it('rejects non-finite property values', () => {

@@ -30,19 +30,29 @@ export const SerializableValueSchema: Schema.Codec<SerializableValue> = Schema.U
 export type SerializableProps = Readonly<Record<string, SerializableValue>>;
 
 /**
- * Supported native browser event names in the protocol.
+ * React event props supported by the initial remote event protocol.
+ *
+ * Each prop has its own binding. React DOM remains responsible for mapping
+ * native browser events to the corresponding React event prop.
  */
-export const NativeEventTypeSchema = Schema.Literals(['click', 'input', 'change', 'submit', 'keydown', 'keyup']);
+export const ReactEventPropNameSchema = Schema.Literals([
+  'onClick',
+  'onInput',
+  'onChange',
+  'onSubmit',
+  'onKeyDown',
+  'onKeyUp',
+]);
 
-/** A supported native browser event name. */
-export type NativeEventType = typeof NativeEventTypeSchema.Type;
+/** A supported React event prop name. */
+export type ReactEventPropName = typeof ReactEventPropNameSchema.Type;
 
 /**
- * A reference to an event binding associated with a Host Tree element.
+ * A reference to one React event prop on a Host Tree element.
  */
 export const EventBindingSchema = Schema.Struct({
   id: Schema.String,
-  eventType: NativeEventTypeSchema,
+  propName: ReactEventPropNameSchema,
 });
 
 /** A serializable Host Tree event binding. */

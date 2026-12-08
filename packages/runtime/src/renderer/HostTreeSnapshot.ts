@@ -10,7 +10,7 @@ import type {
 import type { HostEvents, HostNode, HostNodeId, HostProps } from './HostNode.js';
 import type { HostTree } from './HostTree.js';
 import { getNode, getRootChildren } from './HostTree.js';
-import { getNativeEventType } from './ReactEventAdapter.js';
+import { isSupportedReactEventProp } from './ReactEventAdapter.js';
 
 export type {
   ElementNodeSnapshot,
@@ -41,8 +41,8 @@ export class HostTreeSnapshotError extends Error {
  * Creates an immutable, serializable snapshot of a committed Host Tree.
  *
  * The function copies all node data and recursively validates and freezes
- * element properties. Event handler functions are not copied; only native
- * event binding references are included.
+ * element properties. Event handler functions are not copied; only React
+ * event-prop binding references are included.
  *
  * @param tree The committed Host Tree to snapshot.
  * @returns An immutable snapshot suitable for serialization.
@@ -114,7 +114,7 @@ const snapshotElementNode = (
   visited: Set<HostNodeId>
 ): ElementNodeSnapshot => {
   const props = serializeProps(node.props);
-  const events = snapshotEvents(node.id, node.tagName, node.props, node.events);
+  const events = snapshotEvents(node.id, node.events);
   const children = node.children.map((childId) => snapshotNode(tree, childId, visited));
 
   return Object.freeze({
@@ -144,25 +144,18 @@ const serializeProps = (props: HostProps): SerializableProps => {
 };
 
 /**
- * Converts React event handlers into native event binding metadata.
+ * Converts React event handlers into independent React-prop bindings.
  *
- * Multiple React props may map to the same native event. In that case,
- * only one binding is emitted for that native event on the element.
+ * No deduplication is performed: each React event prop receives its own
+ * binding, even if React DOM may dispatch multiple props for one native
+ * browser interaction.
  *
  * @param nodeId The Host Tree node identifier.
- * @param tagName The host element tag name.
- * @param props The host element properties.
  * @param events The source React event handlers.
- * @returns Immutable native event binding metadata.
+ * @returns Immutable React event-prop binding metadata.
  */
-const snapshotEvents = (
-  nodeId: HostNodeId,
-  tagName: string,
-  props: HostProps,
-  events: HostEvents
-): readonly EventBindingSnapshot[] => {
+const snapshotEvents = (nodeId: HostNodeId, events: HostEvents): readonly EventBindingSnapshot[] => {
   const result: EventBindingSnapshot[] = [];
-  const seen = new Set<string>();
 
   for (const [propName, handler] of Object.entries(events)) {
     if (typeof handler !== 'function') {
@@ -171,22 +164,14 @@ const snapshotEvents = (
       );
     }
 
-    const eventType = getNativeEventType(tagName, props, propName);
-
-    if (eventType === undefined) {
+    if (!isSupportedReactEventProp(propName)) {
       throw new HostTreeSnapshotError(`Unsupported React event prop "${propName}" on node "${nodeId}".`);
     }
 
-    if (seen.has(eventType)) {
-      continue;
-    }
-
-    seen.add(eventType);
-
     result.push(
       Object.freeze({
-        id: `${nodeId}:${eventType}`,
-        eventType,
+        id: `${nodeId}:${propName}`,
+        propName,
       })
     );
   }

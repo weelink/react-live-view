@@ -10,13 +10,13 @@ export {
   renderDocument,
   serializeBootstrapPayload,
 } from './document/DocumentRenderer.js';
-export type { NativeEventType } from './protocol/HostTreeSchema.js';
+export type { ReactEventPropName } from './protocol/HostTreeSchema.js';
 export {
   decodeHostTreeSnapshot,
   EventBindingSchema,
   HostNodeSnapshotSchema,
   HostTreeSnapshotSchema,
-  NativeEventTypeSchema,
+  ReactEventPropNameSchema,
   SerializableValueSchema,
   TextNodeSnapshotSchema,
 } from './protocol/HostTreeSchema.js';
@@ -80,6 +80,7 @@ export type {
 } from './renderer/HostTreeSnapshot.js';
 export { createHostTreeSnapshot, HostTreeSnapshotError } from './renderer/HostTreeSnapshot.js';
 export type {
+  EventDispatchResult,
   ReactRenderer,
   ReactRendererOptions,
 } from './renderer/ReactRenderer.js';

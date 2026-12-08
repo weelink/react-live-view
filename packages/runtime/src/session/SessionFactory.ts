@@ -1,8 +1,32 @@
 import { Context, Effect, Layer, Scope } from 'effect';
 
+import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { createReactRenderer } from '../renderer/ReactRenderer.js';
 import type { Session } from './Session.js';
 import type { SessionId } from './SessionId.js';
+
+/**
+ * Checks whether a handler result is Promise-like.
+ *
+ * @param value The value returned by an event handler.
+ * @returns Whether the value has a callable `then` property.
+ */
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function'
+    ? 'then' in value && typeof (value as { readonly then?: unknown }).then === 'function'
+    : false;
+
+/**
+ * Reports an unexpected error raised by a server-side event handler.
+ *
+ * This is infrastructure reporting only. Application-level error handling
+ * remains the responsibility of the event handler.
+ *
+ * @param error The error to report.
+ */
+const reportEventHandlerError = (error: unknown): void => {
+  console.error('Unhandled error in a server-side React event handler.', error);
+};
 
 /**
  * Creates and initializes the application resources owned by a session.
@@ -43,7 +67,42 @@ export class SessionFactory extends Context.Service<
             Effect.sync(() => renderer.unmount())
           );
 
-          return { id, renderer };
+          const dispatchEvent = (message: ClientEventMessage): Effect.Effect<void> =>
+            Effect.gen(function* () {
+              const result = yield* Effect.sync(() => {
+                try {
+                  return renderer.dispatchEvent(message.bindingId, message.event);
+                } catch (error) {
+                  reportEventHandlerError(error);
+                  return undefined;
+                }
+              });
+
+              if (result === undefined || !result.dispatched || !isPromiseLike(result.result)) {
+                return;
+              }
+
+              const handlerFiber = Effect.tryPromise({
+                try: () => Promise.resolve(result.result),
+                catch: (error) => error,
+              }).pipe(
+                Effect.catch((error) =>
+                  Effect.sync(() => {
+                    reportEventHandlerError(error);
+                  })
+                )
+              );
+
+              yield* Effect.forkIn(handlerFiber, scope, {
+                startImmediately: true,
+              });
+            });
+
+          return {
+            id,
+            renderer,
+            dispatchEvent,
+          } satisfies Session;
         }),
     })
   );

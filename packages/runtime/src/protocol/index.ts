@@ -3,7 +3,6 @@ export type {
   EventBindingSnapshot,
   HostNodeSnapshot,
   HostTreeSnapshot,
-  NativeEventType,
   SerializableProps,
   SerializableValue,
   TextNodeSnapshot,
@@ -13,7 +12,6 @@ export {
   EventBindingSchema,
   HostNodeSnapshotSchema,
   HostTreeSnapshotSchema,
-  NativeEventTypeSchema,
   SerializableValueSchema,
   TextNodeSnapshotSchema,
 } from './HostTreeSchema.js';
