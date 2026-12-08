@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createElement, Fragment } from 'react';
+
 import type { HostNodeSnapshot, HostTreeSnapshot } from './HostTreeSnapshot.js';
 
 /**
@@ -16,7 +17,7 @@ import type { HostNodeSnapshot, HostTreeSnapshot } from './HostTreeSnapshot.js';
  * by React DOM.
  */
 export const projectHostTreeSnapshot = (snapshot: HostTreeSnapshot): ReactNode =>
-  createElement(Fragment, null, ...snapshot.root.map(projectNode));
+  createElement(Fragment, null, ...snapshot.root.map(projectHostNodeSnapshot));
 
 /**
  * Projects a single snapshot node into a React node.
@@ -24,7 +25,7 @@ export const projectHostTreeSnapshot = (snapshot: HostTreeSnapshot): ReactNode =
  * @param node The node to project.
  * @returns The corresponding React node.
  */
-const projectNode = (node: HostNodeSnapshot): ReactNode => {
+export const projectHostNodeSnapshot = (node: HostNodeSnapshot): ReactNode => {
   if (node.type === 'text') {
     return node.value;
   }
@@ -34,5 +35,5 @@ const projectNode = (node: HostNodeSnapshot): ReactNode => {
     key: node.id,
   };
 
-  return createElement(node.tagName, props, ...node.children.map(projectNode));
+  return createElement(node.tagName, props, ...node.children.map(projectHostNodeSnapshot));
 };

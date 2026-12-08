@@ -1,3 +1,16 @@
+export type {
+  DocumentHandler,
+  DocumentHandlerOptions,
+} from './document/DocumentHandler.js';
+export { createDocumentHandler } from './document/DocumentHandler.js';
+export type { BootstrapPayload } from './document/DocumentRenderer.js';
+export {
+  DOCUMENT_PROTOCOL_VERSION,
+  DocumentStructureError,
+  renderDocument,
+  serializeBootstrapPayload,
+} from './document/DocumentRenderer.js';
+
 export { projectHostTreeSnapshot } from './renderer/HostTreeProjection.js';
 export type {
   ElementNodeSnapshot,
