@@ -44,6 +44,11 @@ export {
   UpdateMutationSchema,
   UpdateTextMutationSchema,
 } from './protocol/MessageSchema.js';
+export type { ProtocolCodecResult } from './protocol/ProtocolCodec.js';
+export {
+  decodeProtocolMessageJson,
+  encodeProtocolMessageJson,
+} from './protocol/ProtocolCodec.js';
 export type {
   RemoteChangeEvent,
   RemoteEventPayload,
