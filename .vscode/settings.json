@@ -1,3 +1,11 @@
 {
-  "conventionalCommits.scopes": ["runtime"]
+  "conventionalCommits.scopes": ["runtime"],
+  "editor.tabSize": 2,
+  "editor.codeActionsOnSave": {
+    "source.biome": "always",
+    "source.fixAll.biome": "always",
+    "source.organizeImports.biome": "explicit"
+  },
+  "explorer.compactFolders": false,
+  "editor.formatOnSave": true
 }
