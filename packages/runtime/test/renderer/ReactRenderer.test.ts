@@ -7,11 +7,20 @@ import { createReactRenderer } from '../../src/renderer/ReactRenderer.js';
 
 let updateCounter: ((value: number) => void) | undefined;
 
+const itemSetters = new Map<string, (value: string) => void>();
+
 function Counter() {
   const [count, setCount] = useState(0);
   updateCounter = setCount;
 
   return createElement('span', null, String(count));
+}
+
+function StatefulItem({ id }: { readonly id: string }) {
+  const [value, setValue] = useState(id.toUpperCase());
+  itemSetters.set(id, setValue);
+
+  return createElement('span', { 'data-key': id }, value);
 }
 
 const renderers: Array<ReturnType<typeof createReactRenderer>> = [];
@@ -23,6 +32,8 @@ const makeRenderer = () => {
 };
 
 afterEach(() => {
+  itemSetters.clear();
+
   for (const renderer of renderers.splice(0)) {
     renderer.unmount();
   }
@@ -170,6 +181,66 @@ describe('ReactRenderer', () => {
     }
 
     expect(updatedRoot.children).toEqual([secondId, firstId]);
+  });
+
+  it('preserves component state with its key when siblings are reordered', async () => {
+    itemSetters.clear();
+
+    const renderer = makeRenderer();
+
+    const renderItems = (order: readonly string[]) =>
+      createElement('div', null, ...order.map((id) => createElement(StatefulItem, { key: id, id })));
+
+    await act(async () => {
+      renderer.render(renderItems(['a', 'b']));
+    });
+
+    await act(async () => {
+      itemSetters.get('a')?.('A*');
+    });
+
+    const tree = renderer.getHostTree();
+    const [rootId] = getRootChildren(tree);
+
+    if (rootId === undefined) {
+      throw new Error('Expected a root node.');
+    }
+
+    const initialRoot = getNode(tree, rootId);
+
+    if (initialRoot?.kind !== 'element') {
+      throw new Error('Expected an element root.');
+    }
+
+    const [initialAId, initialBId] = initialRoot.children;
+
+    expect(initialAId).toBeDefined();
+    expect(initialBId).toBeDefined();
+
+    await act(async () => {
+      renderer.render(renderItems(['b', 'a']));
+    });
+
+    const updatedRoot = getNode(tree, rootId);
+
+    if (updatedRoot?.kind !== 'element') {
+      throw new Error('Expected an element root.');
+    }
+
+    expect(updatedRoot.children).toEqual([initialBId, initialAId]);
+
+    const updatedA = getNode(tree, updatedRoot.children[1]!);
+
+    if (updatedA?.kind !== 'element') {
+      throw new Error('Expected the reordered A element.');
+    }
+
+    const updatedAText = getNode(tree, updatedA.children[0]!);
+
+    expect(updatedAText).toMatchObject({
+      kind: 'text',
+      text: 'A*',
+    });
   });
 
   it('stores event handlers separately from host props', () => {
