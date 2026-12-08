@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Scope } from 'effect';
+import { Context, Effect, Layer, type Scope } from 'effect';
 
 import type { Session } from './Session.js';
 import type { SessionId } from './SessionId.js';

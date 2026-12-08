@@ -56,9 +56,39 @@ export interface HostTextNode {
 }
 
 /**
- * A node stored in the Host Tree.
+ * A node stored in the committed Host Tree.
  */
 export type HostNode = HostElementNode | HostTextNode;
+
+/**
+ * A subtree supplied when inserting new host nodes.
+ *
+ * Unlike {@link HostNode}, element children are nested node descriptions.
+ * The Host Tree converts this structure into its indexed representation
+ * when the subtree is committed.
+ */
+export type HostSubtree = HostSubtreeElement | HostSubtreeText;
+
+/**
+ * A host element description accepted by {@link insert}.
+ */
+export interface HostSubtreeElement {
+  readonly id: HostNodeId;
+  readonly kind: 'element';
+  readonly tagName: string;
+  readonly props: HostProps;
+  readonly events: HostEvents;
+  readonly children: readonly HostSubtree[];
+}
+
+/**
+ * A text node description accepted by {@link insert}.
+ */
+export interface HostSubtreeText {
+  readonly id: HostNodeId;
+  readonly kind: 'text';
+  readonly text: string;
+}
 
 /**
  * Identifies the parent of a node.
