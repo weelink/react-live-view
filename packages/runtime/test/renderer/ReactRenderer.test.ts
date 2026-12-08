@@ -34,16 +34,20 @@ const makeRenderer = () => {
 afterEach(() => {
   itemSetters.clear();
 
-  for (const renderer of renderers.splice(0)) {
-    renderer.unmount();
-  }
+  act(() => {
+    for (const renderer of renderers.splice(0)) {
+      renderer.unmount();
+    }
+  });
 });
 
 describe('ReactRenderer', () => {
   it('renders host elements and text nodes', () => {
     const renderer = makeRenderer();
 
-    renderer.render(createElement('div', { id: 'root' }, 'Hello'));
+    act(() => {
+      renderer.render(createElement('div', { id: 'root' }, 'Hello'));
+    });
 
     const tree = renderer.getHostTree();
     const [rootId] = getRootChildren(tree);
@@ -75,7 +79,9 @@ describe('ReactRenderer', () => {
   it('updates host props and text on rerender', () => {
     const renderer = makeRenderer();
 
-    renderer.render(createElement('div', { title: 'before' }, 'Before'));
+    act(() => {
+      renderer.render(createElement('div', { title: 'before' }, 'Before'));
+    });
 
     const tree = renderer.getHostTree();
     const [rootId] = getRootChildren(tree);
@@ -94,7 +100,9 @@ describe('ReactRenderer', () => {
 
     expect(textId).toBeDefined();
 
-    renderer.render(createElement('div', { title: 'after' }, 'After'));
+    act(() => {
+      renderer.render(createElement('div', { title: 'after' }, 'After'));
+    });
 
     expect(getNode(tree, rootId)).toMatchObject({
       kind: 'element',
@@ -152,7 +160,9 @@ describe('ReactRenderer', () => {
     const renderItems = (order: readonly string[]) =>
       createElement('div', null, ...order.map((key) => createElement('span', { key, 'data-key': key }, key)));
 
-    renderer.render(renderItems(['a', 'b']));
+    act(() => {
+      renderer.render(renderItems(['a', 'b']));
+    });
 
     const tree = renderer.getHostTree();
     const [rootId] = getRootChildren(tree);
@@ -172,7 +182,9 @@ describe('ReactRenderer', () => {
     expect(firstId).toBeDefined();
     expect(secondId).toBeDefined();
 
-    renderer.render(renderItems(['b', 'a']));
+    act(() => {
+      renderer.render(renderItems(['b', 'a']));
+    });
 
     const updatedRoot = getNode(tree, rootId);
 
@@ -247,7 +259,9 @@ describe('ReactRenderer', () => {
     const renderer = makeRenderer();
     const onClick = () => undefined;
 
-    renderer.render(createElement('button', { type: 'button', onClick, title: 'Click me' }, 'Click'));
+    act(() => {
+      renderer.render(createElement('button', { type: 'button', onClick, title: 'Click me' }, 'Click'));
+    });
 
     const tree = renderer.getHostTree();
     const [rootId] = getRootChildren(tree);
@@ -264,11 +278,15 @@ describe('ReactRenderer', () => {
   it('removes all committed nodes when unmounted', () => {
     const renderer = makeRenderer();
 
-    renderer.render(createElement('div', null, createElement('span', null, 'Hello')));
+    act(() => {
+      renderer.render(createElement('div', null, createElement('span', null, 'Hello')));
+    });
 
     expect(getRootChildren(renderer.getHostTree())).toHaveLength(1);
 
-    renderer.unmount();
+    act(() => {
+      renderer.unmount();
+    });
 
     expect(getRootChildren(renderer.getHostTree())).toEqual([]);
   });

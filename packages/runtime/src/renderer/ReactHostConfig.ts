@@ -16,6 +16,9 @@ type HostPropsInput = Record<string, unknown>;
 type TimeoutHandle = ReturnType<typeof setTimeout>;
 type NoTimeout = -1;
 type TransitionStatus = null;
+type HostContext = Readonly<Record<string, never>>;
+
+const EMPTY_HOST_CONTEXT: HostContext = Object.freeze({});
 
 type HostConfig = ReactReconciler.HostConfig<
   string,
@@ -28,7 +31,7 @@ type HostConfig = ReactReconciler.HostConfig<
   never,
   never,
   HostChildInstance,
-  null,
+  HostContext,
   never,
   TimeoutHandle,
   NoTimeout,
@@ -67,8 +70,8 @@ export const createReactHostConfig = (): HostConfig =>
 
     noTimeout: -1,
 
-    getRootHostContext: () => null,
-    getChildHostContext: (parentHostContext: null) => parentHostContext,
+    getRootHostContext: () => EMPTY_HOST_CONTEXT,
+    getChildHostContext: (parentHostContext: HostContext) => parentHostContext,
 
     shouldSetTextContent: () => false,
 
