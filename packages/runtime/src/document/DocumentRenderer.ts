@@ -1,13 +1,16 @@
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 
+import { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 import { projectHostNodeSnapshot } from '../renderer/HostTreeProjection.js';
 import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 
 /**
  * Protocol version used by the initial document bootstrap payload.
+ *
+ * This aliases the shared client-server protocol version.
  */
-export const DOCUMENT_PROTOCOL_VERSION = 1;
+export const DOCUMENT_PROTOCOL_VERSION = PROTOCOL_VERSION;
 
 /**
  * Data embedded in the initial HTML document for browser initialization.
