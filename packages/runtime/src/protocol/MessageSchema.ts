@@ -1,0 +1,188 @@
+import { Result, Schema } from 'effect';
+
+import {
+  EventBindingSchema,
+  HostNodeSnapshotSchema,
+  HostTreeSnapshotSchema,
+  SerializableValueSchema,
+} from './HostTreeSchema.js';
+import { RemoteEventSchema } from './RemoteEventSchema.js';
+
+/**
+ * Protocol version used by the initial client-server protocol.
+ */
+export const PROTOCOL_VERSION = 1;
+
+/**
+ * Shared fields present on every protocol message.
+ */
+const ProtocolFields = {
+  protocolVersion: Schema.Literal(PROTOCOL_VERSION),
+};
+
+/** A browser event forwarded to its server-side event binding. */
+export const ClientEventMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('client-event'),
+  bindingId: Schema.String,
+  event: RemoteEventSchema,
+});
+
+/** A complete Host Tree snapshot sent by the server. */
+export const HostTreeSnapshotMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('host-tree-snapshot'),
+  hostRevision: Schema.Finite,
+  snapshot: HostTreeSnapshotSchema,
+});
+
+/** Inserts a node and its complete subtree. */
+export const InsertMutationSchema = Schema.Struct({
+  type: Schema.Literal('insert'),
+  parentId: Schema.String,
+  beforeNodeId: Schema.NullOr(Schema.String),
+  node: HostNodeSnapshotSchema,
+});
+
+/** Removes a node and its complete subtree. */
+export const RemoveMutationSchema = Schema.Struct({
+  type: Schema.Literal('remove'),
+  nodeId: Schema.String,
+});
+
+/** Moves an existing node to another parent or position. */
+export const MoveMutationSchema = Schema.Struct({
+  type: Schema.Literal('move'),
+  nodeId: Schema.String,
+  parentId: Schema.String,
+  beforeNodeId: Schema.NullOr(Schema.String),
+});
+
+/** Updates properties and optionally replaces event bindings. */
+export const UpdateMutationSchema = Schema.Struct({
+  type: Schema.Literal('update'),
+  nodeId: Schema.String,
+  set: Schema.Record(Schema.String, SerializableValueSchema),
+  remove: Schema.Array(Schema.String),
+  events: Schema.optionalKey(Schema.Array(EventBindingSchema)),
+});
+
+/** Replaces the value of an existing text node. */
+export const UpdateTextMutationSchema = Schema.Struct({
+  type: Schema.Literal('update-text'),
+  nodeId: Schema.String,
+  value: Schema.String,
+});
+
+/** A mutation applied to the browser's Host Tree projection. */
+export const HostTreeMutationSchema = Schema.Union([
+  InsertMutationSchema,
+  RemoveMutationSchema,
+  MoveMutationSchema,
+  UpdateMutationSchema,
+  UpdateTextMutationSchema,
+]);
+
+/** A serializable Host Tree mutation. */
+export type HostTreeMutation = typeof HostTreeMutationSchema.Type;
+
+/** A commit containing all mutations from one React commit. */
+export const HostTreeCommitMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('host-tree-commit'),
+  commitId: Schema.String,
+  hostRevision: Schema.Finite,
+  mutations: Schema.Array(HostTreeMutationSchema),
+});
+
+/** A request for a complete Host Tree snapshot. */
+export const RequestHostTreeSnapshotMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('request-host-tree-snapshot'),
+});
+
+/**
+ * Union of all messages supported by the initial protocol.
+ */
+export const ProtocolMessageSchema = Schema.Union([
+  ClientEventMessageSchema,
+  HostTreeSnapshotMessageSchema,
+  HostTreeCommitMessageSchema,
+  RequestHostTreeSnapshotMessageSchema,
+]);
+
+/** A message supported by the initial client-server protocol. */
+export type ProtocolMessage = typeof ProtocolMessageSchema.Type;
+
+/** A browser-to-server event message. */
+export type ClientEventMessage = typeof ClientEventMessageSchema.Type;
+
+/** A server-to-browser Host Tree snapshot message. */
+export type HostTreeSnapshotMessage = typeof HostTreeSnapshotMessageSchema.Type;
+
+/** A server-to-browser Host Tree commit message. */
+export type HostTreeCommitMessage = typeof HostTreeCommitMessageSchema.Type;
+
+/** A browser-to-server snapshot request message. */
+export type RequestHostTreeSnapshotMessage = typeof RequestHostTreeSnapshotMessageSchema.Type;
+
+/**
+ * Result of decoding an untrusted protocol message.
+ */
+export type ProtocolDecodeResult<T> =
+  | {
+      readonly ok: true;
+      readonly value: T;
+    }
+  | {
+      readonly ok: false;
+      readonly error: Error;
+    };
+
+/**
+ * Decodes and validates an unknown protocol message.
+ *
+ * In addition to structural schema validation, this checks mutation
+ * invariants that involve more than one field.
+ *
+ * @param input The untrusted message value.
+ * @returns The decoded message or a validation error.
+ */
+export const decodeProtocolMessage = (input: unknown): ProtocolDecodeResult<ProtocolMessage> => {
+  const decoded = Schema.decodeUnknownResult(ProtocolMessageSchema, {
+    onExcessProperty: 'error',
+  })(input);
+
+  if (Result.isFailure(decoded)) {
+    return {
+      ok: false,
+      error: decoded.failure,
+    };
+  }
+
+  const message = decoded.success;
+
+  if (message.type === 'host-tree-commit') {
+    for (const mutation of message.mutations) {
+      if (mutation.type !== 'update') {
+        continue;
+      }
+
+      const removedProperties = new Set(mutation.remove);
+
+      for (const property of Object.keys(mutation.set)) {
+        if (removedProperties.has(property)) {
+          return {
+            ok: false,
+            error: new Error(`Invalid update mutation: property "${property}" appears in both "set" and "remove".`),
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    value: message,
+  };
+};

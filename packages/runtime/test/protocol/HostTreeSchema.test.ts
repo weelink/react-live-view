@@ -1,0 +1,121 @@
+import { Result } from 'effect';
+import { describe, expect, it } from 'vitest';
+
+import { decodeHostTreeSnapshot } from '../../src/protocol/HostTreeSchema.js';
+
+describe('HostTreeSnapshotSchema', () => {
+  it('decodes a nested Host Tree snapshot', () => {
+    const result = decodeHostTreeSnapshot({
+      root: [
+        {
+          id: 'node-1',
+          type: 'element',
+          tagName: 'div',
+          props: {
+            id: 'app',
+            style: {
+              display: 'flex',
+              gap: 8,
+            },
+            data: ['one', 2, true, null],
+          },
+          events: [
+            {
+              id: 'node-1:click',
+              eventType: 'click',
+            },
+          ],
+          children: [
+            {
+              id: 'node-2',
+              type: 'text',
+              value: 'Hello',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(Result.isSuccess(result)).toBe(true);
+  });
+
+  it('accepts arbitrary serializable application properties', () => {
+    const result = decodeHostTreeSnapshot({
+      root: [
+        {
+          id: 'node-1',
+          type: 'element',
+          tagName: 'div',
+          props: {
+            customProperty: {
+              nested: ['value', 42],
+            },
+          },
+          events: [],
+          children: [],
+        },
+      ],
+    });
+
+    expect(Result.isSuccess(result)).toBe(true);
+  });
+
+  it('rejects unknown structural properties', () => {
+    const result = decodeHostTreeSnapshot({
+      root: [
+        {
+          id: 'node-1',
+          type: 'element',
+          tagName: 'div',
+          props: {},
+          events: [],
+          children: [],
+          unexpected: true,
+        },
+      ],
+    });
+
+    expect(Result.isFailure(result)).toBe(true);
+  });
+
+  it('rejects unsupported event binding types', () => {
+    const result = decodeHostTreeSnapshot({
+      root: [
+        {
+          id: 'node-1',
+          type: 'element',
+          tagName: 'div',
+          props: {},
+          events: [
+            {
+              id: 'node-1:onFocus',
+              eventType: 'onFocus',
+            },
+          ],
+          children: [],
+        },
+      ],
+    });
+
+    expect(Result.isFailure(result)).toBe(true);
+  });
+
+  it('rejects non-finite property values', () => {
+    const result = decodeHostTreeSnapshot({
+      root: [
+        {
+          id: 'node-1',
+          type: 'element',
+          tagName: 'div',
+          props: {
+            value: Number.NaN,
+          },
+          events: [],
+          children: [],
+        },
+      ],
+    });
+
+    expect(Result.isFailure(result)).toBe(true);
+  });
+});
