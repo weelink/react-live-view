@@ -1,0 +1,187 @@
+// @vitest-environment jsdom
+
+import type { HostTreeSnapshot } from '@react-live-view/runtime';
+import { renderDocument } from '@react-live-view/runtime';
+import { act } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { startBrowserSession } from '../src/client.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+class MockWebSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+
+  static instances: MockWebSocket[] = [];
+
+  readonly url: string;
+  readyState = MockWebSocket.CONNECTING;
+  sent: string[] = [];
+
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+
+  constructor(url: string | URL) {
+    this.url = String(url);
+    MockWebSocket.instances.push(this);
+  }
+
+  send(data: string): void {
+    if (this.readyState !== MockWebSocket.OPEN) {
+      throw new Error('WebSocket is not open.');
+    }
+
+    this.sent.push(data);
+  }
+
+  open(): void {
+    this.readyState = MockWebSocket.OPEN;
+    this.onopen?.(new Event('open'));
+  }
+
+  receive(data: string): void {
+    this.onmessage?.({ data } as MessageEvent);
+  }
+
+  close(): void {
+    if (this.readyState === MockWebSocket.CLOSED) {
+      return;
+    }
+
+    this.readyState = MockWebSocket.CLOSED;
+    this.onclose?.({} as CloseEvent);
+  }
+}
+
+const snapshot: HostTreeSnapshot = {
+  root: [
+    {
+      id: 'html-1',
+      type: 'element',
+      tagName: 'html',
+      props: { lang: 'en' },
+      events: [],
+      children: [
+        {
+          id: 'head-1',
+          type: 'element',
+          tagName: 'head',
+          props: {},
+          events: [],
+          children: [],
+        },
+        {
+          id: 'body-1',
+          type: 'element',
+          tagName: 'body',
+          props: {},
+          events: [],
+          children: [
+            {
+              id: 'button-1',
+              type: 'element',
+              tagName: 'button',
+              props: { type: 'button' },
+              events: [{ id: 'button-1:onClick', propName: 'onClick' }],
+              children: [{ id: 'text-1', type: 'text', value: 'Click me' }],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+afterEach(() => {
+  for (const socket of MockWebSocket.instances) {
+    socket.close();
+  }
+
+  MockWebSocket.instances = [];
+  vi.unstubAllGlobals();
+  document.open();
+  document.write('<!doctype html><html><head></head><body></body></html>');
+  document.close();
+});
+
+describe('startBrowserSession', () => {
+  it('connects using the bootstrap Session ID and forwards browser events', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+
+    document.open();
+    document.write(renderDocument(snapshot, 'session-123'));
+    document.close();
+
+    const starting = startBrowserSession({
+      onError: vi.fn(),
+    });
+
+    const socket = MockWebSocket.instances[0];
+
+    expect(socket).toBeDefined();
+
+    const url = new URL(socket?.url ?? '');
+
+    expect(url.pathname).toBe('/__rlv/ws');
+    expect(url.searchParams.get('sessionId')).toBe('session-123');
+    expect(url.protocol).toBe('ws:');
+
+    socket?.open();
+
+    const session = await starting;
+
+    const button = document.querySelector('button');
+
+    expect(button).not.toBeNull();
+    expect(button?.textContent).toBe('Click me');
+
+    await act(async () => {
+      button?.click();
+    });
+
+    expect(socket?.sent).toHaveLength(1);
+
+    const sentMessage = JSON.parse(socket?.sent[0] ?? '{}');
+
+    expect(sentMessage).toMatchObject({
+      protocolVersion: 1,
+      type: 'client-event',
+      bindingId: 'button-1:onClick',
+      event: {
+        type: 'click',
+        currentTarget: {
+          nodeId: 'button-1',
+          tagName: 'button',
+        },
+      },
+    });
+
+    session.close();
+
+    expect(socket?.readyState).toBe(MockWebSocket.CLOSED);
+  });
+
+  it('rejects when the WebSocket cannot be opened', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+
+    document.open();
+    document.write(renderDocument(snapshot, 'session-123'));
+    document.close();
+
+    const starting = startBrowserSession();
+
+    const socket = MockWebSocket.instances[0];
+
+    socket?.close();
+
+    await expect(starting).rejects.toThrow('closed before opening');
+  });
+
+  it('rejects when the bootstrap payload is missing', async () => {
+    await expect(startBrowserSession()).rejects.toThrow('does not contain');
+  });
+});

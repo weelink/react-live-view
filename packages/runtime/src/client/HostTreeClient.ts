@@ -1,4 +1,5 @@
 import type {
+  ClientEventMessage,
   HostTreeCommitMessage,
   HostTreeSnapshotMessage,
   RequestHostTreeSnapshotMessage,
@@ -7,6 +8,9 @@ import { decodeProtocolMessage, PROTOCOL_VERSION } from '../protocol/MessageSche
 import { decodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
 import type { HostTreeApplyResult, HostTreeStore } from './HostTreeStore.js';
 
+/** Messages that the browser may send to the server. */
+export type HostTreeClientOutboundMessage = ClientEventMessage | RequestHostTreeSnapshotMessage;
+
 /** Transport capability required by the Host Tree client. */
 export interface HostTreeClientTransport {
   /**
@@ -14,7 +18,7 @@ export interface HostTreeClientTransport {
    *
    * @param message The message to send.
    */
-  readonly send: (message: RequestHostTreeSnapshotMessage) => void;
+  readonly send: (message: HostTreeClientOutboundMessage) => void;
 }
 
 /** Options used to create a Host Tree client. */
@@ -22,7 +26,7 @@ export interface HostTreeClientOptions {
   /** The store receiving server snapshots and commits. */
   readonly store: HostTreeStore;
 
-  /** The transport used to request snapshot recovery. */
+  /** The transport used for browser-to-server messages. */
   readonly transport: HostTreeClientTransport;
 
   /** Optional callback for protocol, transport, and application errors. */

@@ -1,0 +1,19 @@
+{
+  "name": "@react-live-view/example-counter",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.config.ts"
+  },
+  "dependencies": {
+    "@react-live-view/vite": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "vite": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0"
+  }
+}

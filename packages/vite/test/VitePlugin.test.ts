@@ -1,0 +1,412 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import type { HostNodeSnapshot, HostTreeSnapshot } from '@react-live-view/runtime';
+import { JSDOM } from 'jsdom';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
+import reactLiveView from '../src/index.js';
+
+interface BootstrapPayload {
+  readonly protocolVersion: number;
+  readonly sessionId: string;
+  readonly hostTree: HostTreeSnapshot;
+}
+
+let server: ViteDevServer;
+let baseUrl: string;
+let webSocketBaseUrl: string;
+let originalAppSource: string;
+
+const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
+const fixtureAppPath = fileURLToPath(new URL('./fixtures/basic/App.tsx', import.meta.url));
+
+/**
+ * Finds an element node with the requested tag name.
+ *
+ * @param nodes Host Tree nodes to search.
+ * @param tagName HTML tag name.
+ * @returns The matching element, or undefined.
+ */
+const findElement = (
+  nodes: readonly HostNodeSnapshot[],
+  tagName: string
+): Extract<HostNodeSnapshot, { readonly type: 'element' }> | undefined => {
+  for (const node of nodes) {
+    if (node.type !== 'element') {
+      continue;
+    }
+
+    if (node.tagName === tagName) {
+      return node;
+    }
+
+    const nested = findElement(node.children, tagName);
+
+    if (nested !== undefined) {
+      return nested;
+    }
+  }
+
+  return undefined;
+};
+
+/**
+ * Reads the bootstrap payload from a rendered HTML document.
+ *
+ * @param html The rendered document.
+ * @returns The parsed bootstrap payload.
+ */
+const readBootstrap = (html: string): BootstrapPayload => {
+  const document = new JSDOM(html).window.document;
+  const element = document.getElementById('rlv-bootstrap');
+
+  if (element === null || element.textContent === null) {
+    throw new Error('The rendered document has no Live View bootstrap payload.');
+  }
+
+  return JSON.parse(element.textContent) as BootstrapPayload;
+};
+
+/**
+ * Waits for a WebSocket connection to open.
+ *
+ * @param socket The WebSocket client.
+ */
+const waitForOpen = (socket: WebSocket): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const onOpen = (): void => {
+      cleanup();
+      resolve();
+    };
+
+    const onError = (error: Error): void => {
+      cleanup();
+      reject(error);
+    };
+
+    const cleanup = (): void => {
+      socket.off('open', onOpen);
+      socket.off('error', onError);
+    };
+
+    socket.once('open', onOpen);
+    socket.once('error', onError);
+  });
+
+/**
+ * Waits for the next text WebSocket message.
+ *
+ * @param socket The WebSocket client.
+ * @returns The received message as text.
+ */
+const waitForMessage = (socket: WebSocket): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const onMessage = (data: WebSocket.RawData): void => {
+      cleanup();
+      resolve(data.toString());
+    };
+
+    const onError = (error: Error): void => {
+      cleanup();
+      reject(error);
+    };
+
+    const cleanup = (): void => {
+      socket.off('message', onMessage);
+      socket.off('error', onError);
+    };
+
+    socket.once('message', onMessage);
+    socket.once('error', onError);
+  });
+
+/**
+ * Waits until a condition becomes true or the timeout expires.
+ *
+ * @param condition Condition to check.
+ * @param description Description used in the timeout error.
+ * @param timeoutMs Maximum time to wait.
+ */
+const waitForCondition = async (condition: () => boolean, description: string, timeoutMs = 15_000): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+
+  while (!condition()) {
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${description}.`);
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+};
+
+describe('React Live View Vite plugin', () => {
+  beforeAll(async () => {
+    const diskSource = await readFile(fixtureAppPath, 'utf8');
+
+    // Normalize a fixture left behind by an interrupted previous test run.
+    originalAppSource = diskSource.replace(
+      '<title>React Live View HMR test</title>',
+      '<title>React Live View integration test</title>'
+    );
+
+    if (diskSource !== originalAppSource) {
+      await writeFile(fixtureAppPath, originalAppSource, 'utf8');
+    }
+
+    server = await createServer({
+      configFile: false,
+      root: fixtureRoot,
+      logLevel: 'silent',
+      plugins: [
+        reactLiveView({
+          entry: './App.tsx',
+        }),
+      ],
+      server: {
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: false,
+      },
+    });
+
+    await server.listen();
+
+    const address = server.httpServer?.address();
+
+    if (address === null || address === undefined || typeof address === 'string') {
+      throw new Error('The Vite test server did not expose a TCP address.');
+    }
+
+    const { port } = address as AddressInfo;
+
+    baseUrl = `http://127.0.0.1:${port}`;
+    webSocketBaseUrl = `ws://127.0.0.1:${port}`;
+  }, 30_000);
+
+  afterAll(async () => {
+    await server?.close();
+
+    // Restore the fixture after the Vite watcher has stopped.
+    if (originalAppSource !== undefined) {
+      await writeFile(fixtureAppPath, originalAppSource, 'utf8');
+    }
+  }, 30_000);
+
+  it('renders application routes and injects the browser client', async () => {
+    const response = await fetch(`${baseUrl}/users/jane.doe`, {
+      headers: {
+        accept: 'text/html',
+      },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+
+    const html = await response.text();
+    const document = new JSDOM(html).window.document;
+
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.title).toBe('React Live View integration test');
+    expect(document.querySelector('button')?.textContent).toBe('Count: 0');
+
+    const bootstrapElement = document.getElementById('rlv-bootstrap');
+
+    expect(bootstrapElement).not.toBeNull();
+
+    const clientScript = document.querySelector(
+      'script[type="module"][src*="virtual:react-live-view/client"]'
+    ) as HTMLScriptElement | null;
+
+    expect(clientScript).not.toBeNull();
+
+    const clientModuleUrl = new URL(clientScript?.getAttribute('src') ?? '', baseUrl);
+
+    const clientModuleResponse = await fetch(clientModuleUrl, {
+      headers: {
+        accept: 'text/javascript',
+      },
+    });
+
+    expect(clientModuleResponse.status).toBe(200);
+
+    const clientModule = await clientModuleResponse.text();
+
+    expect(clientModule).toContain('startBrowserSession');
+    expect(clientModule).toMatch(/from ["'][^"']*client\.js["']/);
+  }, 20_000);
+
+  it('leaves public assets and Vite modules to Vite', async () => {
+    const assetResponse = await fetch(`${baseUrl}/asset.txt`, {
+      headers: {
+        accept: '*/*',
+      },
+    });
+
+    expect(assetResponse.status).toBe(200);
+    expect(await assetResponse.text()).toContain('This is a Vite public asset.');
+
+    const sourceResponse = await fetch(`${baseUrl}/src/value.ts`, {
+      headers: {
+        accept: 'text/javascript',
+      },
+    });
+
+    expect(sourceResponse.status).toBe(200);
+
+    const sourceModule = await sourceResponse.text();
+
+    expect(sourceModule).toContain('value = 42');
+
+    const viteClientResponse = await fetch(`${baseUrl}/@vite/client`, {
+      headers: {
+        accept: 'text/javascript',
+      },
+    });
+
+    expect(viteClientResponse.status).toBe(200);
+
+    const viteClientModule = await viteClientResponse.text();
+
+    expect(viteClientModule).toContain('createHotContext');
+  }, 20_000);
+
+  it('connects a browser WebSocket and dispatches events to the Session', async () => {
+    const documentResponse = await fetch(`${baseUrl}/`, {
+      headers: {
+        accept: 'text/html',
+      },
+    });
+
+    expect(documentResponse.status).toBe(200);
+
+    const bootstrap = readBootstrap(await documentResponse.text());
+    const button = findElement(bootstrap.hostTree.root, 'button');
+
+    expect(button).toBeDefined();
+
+    const clickBinding = button?.events.find((event) => event.propName === 'onClick');
+
+    expect(clickBinding).toBeDefined();
+
+    const socket = new WebSocket(`${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`);
+
+    try {
+      // Register the message listener before opening the connection so the
+      // initial Session snapshot cannot be missed.
+      const snapshotPromise = waitForMessage(socket);
+
+      await waitForOpen(socket);
+
+      const snapshotMessage = JSON.parse(await snapshotPromise) as {
+        readonly type: string;
+        readonly hostRevision: number;
+      };
+
+      expect(snapshotMessage.type).toBe('host-tree-snapshot');
+
+      const commitPromise = waitForMessage(socket);
+
+      socket.send(
+        JSON.stringify({
+          protocolVersion: 1,
+          type: 'client-event',
+          bindingId: clickBinding?.id,
+          event: {
+            type: 'click',
+            target: {
+              nodeId: button?.id,
+              tagName: 'button',
+            },
+            currentTarget: {
+              nodeId: button?.id,
+              tagName: 'button',
+            },
+            button: 0,
+            buttons: 0,
+            clientX: 0,
+            clientY: 0,
+            altKey: false,
+            ctrlKey: false,
+            metaKey: false,
+            shiftKey: false,
+          },
+        })
+      );
+
+      const commit = JSON.parse(await commitPromise) as {
+        readonly type: string;
+        readonly hostRevision: number;
+        readonly mutations: readonly {
+          readonly type: string;
+          readonly value?: string;
+        }[];
+      };
+
+      expect(commit.type).toBe('host-tree-commit');
+      expect(commit.hostRevision).toBeGreaterThan(snapshotMessage.hostRevision);
+
+      expect(commit.mutations.some((mutation) => mutation.type === 'update-text' && mutation.value === '1')).toBe(true);
+    } finally {
+      socket.terminate();
+    }
+  }, 20_000);
+
+  it('reloads the browser when an SSR-only application module changes', async () => {
+    const clientHotSend = vi.spyOn(server.environments.client.hot, 'send');
+
+    const updatedSource = originalAppSource.replace(
+      '<title>React Live View integration test</title>',
+      '<title>React Live View HMR test</title>'
+    );
+
+    expect(updatedSource).not.toBe(originalAppSource);
+
+    const normalizedFixtureAppPath = fixtureAppPath.replaceAll('\\', '/');
+    const ssrModules = server.environments.ssr.moduleGraph.getModulesByFile(normalizedFixtureAppPath);
+
+    expect(ssrModules?.size ?? 0).toBeGreaterThan(0);
+
+    try {
+      const fileChangePromise = new Promise<void>((resolve) => {
+        const onChange = (file: string): void => {
+          if (file.replaceAll('\\', '/') === fixtureAppPath.replaceAll('\\', '/')) {
+            server.watcher.off('change', onChange);
+            resolve();
+          }
+        };
+
+        server.watcher.on('change', onChange);
+      });
+
+      await writeFile(fixtureAppPath, updatedSource, 'utf8');
+
+      await Promise.race([
+        fileChangePromise,
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('Vite watcher did not report the App.tsx change.')), 10_000);
+        }),
+      ]);
+
+      await waitForCondition(
+        () => clientHotSend.mock.calls.some(([event]) => event === 'full-reload'),
+        'the Vite client full-reload message'
+      );
+
+      const response = await fetch(`${baseUrl}/`, {
+        headers: {
+          accept: 'text/html',
+        },
+      });
+
+      expect(response.status).toBe(200);
+
+      const document = new JSDOM(await response.text()).window.document;
+
+      expect(document.title).toBe('React Live View HMR test');
+    } finally {
+      clientHotSend.mockRestore();
+    }
+  }, 30_000);
+});

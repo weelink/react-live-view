@@ -1,1 +1,437 @@
-export const name = 'vite' as const;
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import type { Duplex } from 'node:stream';
+import { TLSSocket } from 'node:tls';
+import { createDocumentHandler, type DocumentHandler } from '@react-live-view/runtime';
+import type { ComponentType } from 'react';
+import type { HtmlTagDescriptor, Plugin, ViteDevServer } from 'vite';
+import { WebSocketServer } from 'ws';
+import { createWebSocketTransport } from './WebSocketTransport.js';
+
+const virtualClientModuleId = 'virtual:react-live-view/client';
+const resolvedVirtualClientModuleId = `\0${virtualClientModuleId}`;
+const virtualClientModuleUrl = `/@id/__x00__${virtualClientModuleId}`;
+
+/**
+ * Options for the React Live View Vite plugin.
+ */
+export interface ReactLiveViewOptions {
+  /**
+   * Application entry module, relative to the Vite root.
+   *
+   * The module must have a default export containing the document component.
+   */
+  readonly entry: string;
+
+  /**
+   * WebSocket endpoint used by browser sessions.
+   *
+   * @defaultValue `/__rlv/ws`
+   */
+  readonly webSocketPath?: string;
+
+  /** Receives application, HTTP, WebSocket, and cleanup errors. */
+  readonly onError?: (error: unknown) => void;
+}
+
+/**
+ * Checks whether a value can be used as a React component type.
+ *
+ * Supports function components, class components, and React exotic
+ * component types such as memo and forwardRef.
+ *
+ * @param value The module's default export.
+ * @returns Whether the value is a React component type.
+ */
+const isComponentType = (value: unknown): value is ComponentType => {
+  if (typeof value === 'function') {
+    return true;
+  }
+
+  return typeof value === 'object' && value !== null && '$$typeof' in value && typeof value.$$typeof === 'symbol';
+};
+
+/**
+ * Creates the React Live View Vite development plugin.
+ *
+ * The plugin handles document requests after Vite's own middleware has had
+ * the opportunity to serve assets, transformed modules, and HMR requests.
+ *
+ * @param options Plugin configuration.
+ * @returns A Vite plugin.
+ */
+export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
+  const webSocketPath = options.webSocketPath ?? '/__rlv/ws';
+
+  let documentHandler: DocumentHandler | undefined;
+  let webSocketServer: WebSocketServer | undefined;
+  let disposed = false;
+
+  const reportError = (error: unknown): void => {
+    try {
+      options.onError?.(error);
+    } catch {
+      // Error reporting must not interrupt server cleanup.
+    }
+  };
+
+  const resolveEntry = (server: ViteDevServer): string => {
+    const absoluteEntry = resolve(server.config.root, options.entry);
+    const relativeEntry = relative(server.config.root, absoluteEntry);
+
+    if (isAbsolute(relativeEntry) || relativeEntry === '..' || relativeEntry.startsWith(`..${sep}`)) {
+      throw new Error('The React Live View entry must be inside the Vite root.');
+    }
+
+    return `/${relativeEntry.split(sep).join('/')}`;
+  };
+
+  const loadDocumentHandler = async (server: ViteDevServer): Promise<DocumentHandler> => {
+    const entry = resolveEntry(server);
+    const loaded = await server.ssrLoadModule(entry);
+
+    if (!isComponentType(loaded.default)) {
+      throw new Error(`The React Live View entry "${options.entry}" must have a default React component export.`);
+    }
+
+    return createDocumentHandler({
+      App: loaded.default,
+      onError: reportError,
+    });
+  };
+
+  const dispose = async (): Promise<void> => {
+    if (disposed) {
+      return;
+    }
+
+    disposed = true;
+
+    const socketServer = webSocketServer;
+    webSocketServer = undefined;
+
+    if (socketServer !== undefined) {
+      for (const client of socketServer.clients) {
+        client.close(1001, 'Development server shutting down.');
+      }
+
+      socketServer.close();
+    }
+
+    const handler = documentHandler;
+    documentHandler = undefined;
+
+    if (handler !== undefined) {
+      try {
+        await handler.dispose();
+      } catch (error) {
+        reportError(error);
+      }
+    }
+  };
+
+  const rejectUpgrade = (socket: Duplex, status: number, message: string): void => {
+    if (socket.destroyed) {
+      return;
+    }
+
+    socket.write(
+      `HTTP/1.1 ${status} ${message}\r\n` +
+        'Connection: close\r\n' +
+        'Content-Type: text/plain; charset=utf-8\r\n' +
+        'Content-Length: 0\r\n\r\n'
+    );
+
+    socket.destroy();
+  };
+
+  const isSameOrigin = (request: IncomingMessage): boolean => {
+    const origin = request.headers.origin;
+
+    // Non-browser WebSocket clients do not necessarily send an Origin header.
+    if (origin === undefined) {
+      return true;
+    }
+
+    const host = request.headers.host;
+
+    if (host === undefined) {
+      return false;
+    }
+
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    let url: URL;
+
+    try {
+      url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+    } catch {
+      return;
+    }
+
+    // Leave all other upgrade requests, including Vite HMR, untouched.
+    if (url.pathname !== webSocketPath) {
+      return;
+    }
+
+    if (!isSameOrigin(request)) {
+      rejectUpgrade(socket, 403, 'Forbidden');
+      return;
+    }
+
+    const sessionId = url.searchParams.get('sessionId');
+
+    if (sessionId === null || sessionId.length === 0) {
+      rejectUpgrade(socket, 400, 'Bad Request');
+      return;
+    }
+
+    const socketServer = webSocketServer;
+    const handler = documentHandler;
+
+    if (disposed || socketServer === undefined || handler === undefined) {
+      rejectUpgrade(socket, 503, 'Service Unavailable');
+      return;
+    }
+
+    socketServer.handleUpgrade(request, socket, head, (webSocket) => {
+      // Register the accepted connection with ws so that clients are tracked
+      // and can be closed when the Vite server shuts down.
+      socketServer.emit('connection', webSocket, request);
+
+      const transport = createWebSocketTransport(webSocket);
+
+      void handler.connect(sessionId, transport).catch((error: unknown) => {
+        reportError(error);
+        transport.close();
+      });
+    });
+  };
+
+  const toWebRequest = (request: IncomingMessage): Request => {
+    const protocol = request.socket instanceof TLSSocket ? 'https:' : 'http:';
+    const host = request.headers.host ?? 'localhost';
+    const url = new URL(request.url ?? '/', `${protocol}//${host}`);
+    const headers = new Headers();
+
+    for (const [name, value] of Object.entries(request.headers)) {
+      if (value === undefined) {
+        continue;
+      }
+
+      headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+    }
+
+    return new Request(url, {
+      method: request.method ?? 'GET',
+      headers,
+    });
+  };
+
+  const sendWebResponse = async (response: Response, target: ServerResponse): Promise<void> => {
+    const headers: Record<string, string> = {};
+
+    response.headers.forEach((value, name) => {
+      headers[name] = value;
+    });
+
+    target.writeHead(response.status, headers);
+    target.end(Buffer.from(await response.arrayBuffer()));
+  };
+
+  const isDocumentRequest = (request: IncomingMessage): boolean => {
+    if (request.method !== 'GET') {
+      return false;
+    }
+
+    const accept = request.headers.accept;
+
+    if (accept !== undefined && !accept.includes('text/html')) {
+      return false;
+    }
+
+    return true;
+  };
+
+  return {
+    name: '@react-live-view/vite',
+    apply: 'serve',
+
+    config: () => ({
+      appType: 'custom',
+    }),
+
+    resolveId(id) {
+      if (id === virtualClientModuleId) {
+        return resolvedVirtualClientModuleId;
+      }
+
+      return null;
+    },
+
+    load(id) {
+      if (id !== resolvedVirtualClientModuleId) {
+        return null;
+      }
+
+      return [
+        `import { startBrowserSession } from '@react-live-view/vite/client';`,
+        `void startBrowserSession().catch((error) => {`,
+        `  console.error('Failed to start the Live View browser session.', error);`,
+        `});`,
+      ].join('\n');
+    },
+
+    transformIndexHtml: {
+      order: 'post',
+
+      handler(): HtmlTagDescriptor[] {
+        return [
+          {
+            tag: 'script',
+            attrs: {
+              type: 'module',
+              src: virtualClientModuleUrl,
+            },
+            injectTo: 'body',
+          },
+        ];
+      },
+    },
+
+    async configureServer(server) {
+      const httpServer = server.httpServer;
+
+      if (httpServer === null) {
+        throw new Error('The React Live View Vite plugin requires a regular Vite development server.');
+      }
+
+      documentHandler = await loadDocumentHandler(server);
+      console.info('SSR module graph:', [...server.environments.ssr.moduleGraph.idToModuleMap.keys()]);
+      webSocketServer = new WebSocketServer({ noServer: true });
+
+      httpServer.on('upgrade', handleUpgrade);
+      httpServer.once('close', () => {
+        void dispose();
+      });
+
+      // The returned hook runs after Vite has installed its own middleware.
+      return () => {
+        server.middlewares.use(
+          (request: IncomingMessage, response: ServerResponse, next: (error?: unknown) => void) => {
+            if (disposed || documentHandler === undefined || !isDocumentRequest(request)) {
+              next();
+              return;
+            }
+
+            const handler = documentHandler;
+
+            void (async () => {
+              try {
+                const webRequest = toWebRequest(request);
+                const webResponse = await handler.fetch(webRequest);
+                const html = await webResponse.text();
+
+                // Run Vite's HTML transforms, including the browser client
+                // injection and Vite's development client integration.
+                const transformedHtml = await server.transformIndexHtml(request.url ?? '/', html);
+
+                const headers = new Headers(webResponse.headers);
+
+                // The HTML body changed, so representation-specific headers
+                // from the original response are no longer valid.
+                headers.delete('content-length');
+                headers.delete('content-encoding');
+                headers.delete('etag');
+
+                await sendWebResponse(
+                  new Response(transformedHtml, {
+                    status: webResponse.status,
+                    headers,
+                  }),
+                  response
+                );
+              } catch (error) {
+                reportError(error);
+
+                if (!response.headersSent) {
+                  response.writeHead(500, {
+                    'content-type': 'text/plain; charset=utf-8',
+                  });
+                }
+
+                response.end('Internal Server Error');
+              }
+            })();
+          }
+        );
+      };
+    },
+
+    hotUpdate: {
+      order: 'post',
+
+      async handler({ modules, server, timestamp }) {
+        if (this.environment.name !== 'ssr' || disposed) {
+          return;
+        }
+
+        // The application is loaded through ssrLoadModule(), so its module
+        // graph belongs to the SSR environment. Invalidate those modules
+        // before loading a fresh application component.
+        const invalidatedModules = new Set<(typeof modules)[number]>();
+
+        for (const module of modules) {
+          if (module.file === null) {
+            continue;
+          }
+
+          this.environment.moduleGraph.invalidateModule(module, invalidatedModules, timestamp, true);
+        }
+
+        if (invalidatedModules.size === 0) {
+          return;
+        }
+
+        try {
+          const nextHandler = await loadDocumentHandler(server);
+          const previousHandler = documentHandler;
+
+          documentHandler = nextHandler;
+
+          if (previousHandler !== undefined) {
+            try {
+              await previousHandler.dispose();
+            } catch (error) {
+              reportError(error);
+            }
+          }
+
+          // The client environment owns the browser HMR channel.
+          // A full reload creates a fresh HTTP Session using the new handler.
+          server.environments.client.hot.send('full-reload');
+
+          // We handled this SSR update ourselves.
+          return [];
+        } catch (error) {
+          reportError(error);
+
+          // Do not let Vite attempt normal SSR HMR for this custom renderer.
+          return [];
+        }
+      },
+    },
+
+    async closeBundle() {
+      await dispose();
+    },
+  };
+};
+
+export default reactLiveView;
