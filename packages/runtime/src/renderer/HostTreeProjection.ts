@@ -4,34 +4,39 @@ import { createElement, Fragment } from 'react';
 import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from './HostTreeSnapshot.js';
 
 /**
+ * Creates browser event-handler props for one Host Tree element.
+ */
+export type HostNodeEventHandlerFactory = (node: ElementNodeSnapshot) => Readonly<Record<string, unknown>>;
+
+/**
  * Projects a Host Tree snapshot into a React element tree.
  *
- * The resulting tree contains only React host elements, text, and a root
- * Fragment. It does not execute application components.
- *
- * Host Tree node identifiers are used as React keys for element nodes.
- * Event binding metadata is intentionally not passed as element properties.
+ * This projection contains only host elements, text, and a Fragment.
+ * It does not add browser event handlers or framework-specific DOM attributes.
  *
  * @param snapshot The immutable Host Tree snapshot.
- * @returns A React node that can be rendered by React DOM Server or hydrated
- * by React DOM.
+ * @returns A React node containing the projected Host Tree.
  */
 export const projectHostTreeSnapshot = (snapshot: HostTreeSnapshot): ReactNode =>
-  createElement(Fragment, null, ...snapshot.root.map(projectHostNodeSnapshot));
+  createElement(Fragment, null, ...snapshot.root.map((node) => projectHostNodeSnapshot(node)));
 
 /**
  * Projects a complete document snapshot into a React document tree.
  *
- * The framework-owned bootstrap script is appended to the body. It is not
- * represented by a Host Tree node, but must be present in both the server
- * rendering and browser hydration trees.
+ * Event-bearing elements receive a stable Host Tree node identifier. The
+ * identifier is rendered both during server-side HTML generation and during
+ * browser hydration, so browser event handlers can identify their source node.
  *
  * @param snapshot The immutable document Host Tree snapshot.
  * @param bootstrapScriptContent The serialized bootstrap JSON.
+ * @param createEventHandlers Optional factory for browser event handlers.
  * @returns The complete React document tree.
- * @throws Error If the snapshot does not contain a valid document structure.
  */
-export const projectHostTreeDocument = (snapshot: HostTreeSnapshot, bootstrapScriptContent: string): ReactNode => {
+export const projectHostTreeDocument = (
+  snapshot: HostTreeSnapshot,
+  bootstrapScriptContent: string,
+  createEventHandlers?: HostNodeEventHandlerFactory
+): ReactNode => {
   const [htmlNode] = snapshot.root;
 
   if (snapshot.root.length !== 1 || !isElementNode(htmlNode) || htmlNode.tagName !== 'html') {
@@ -62,30 +67,75 @@ export const projectHostTreeDocument = (snapshot: HostTreeSnapshot, bootstrapScr
   const body = createElement(
     'body',
     bodyNode.props,
-    ...bodyNode.children.map(projectHostNodeSnapshot),
+    ...bodyNode.children.map((node) => projectDocumentNode(node, createEventHandlers)),
     bootstrapScript
   );
 
-  return createElement('html', htmlNode.props, projectHostNodeSnapshot(headNode), body);
+  return createElement('html', htmlNode.props, projectDocumentNode(headNode, createEventHandlers), body);
 };
 
 /**
- * Projects a single snapshot node into a React node.
+ * Projects a single Host Tree node into a React node without document-specific
+ * event metadata.
  *
  * @param node The node to project.
+ * @param createEventHandlers Optional factory for browser event handlers.
  * @returns The corresponding React node.
  */
-export const projectHostNodeSnapshot = (node: HostNodeSnapshot): ReactNode => {
+export const projectHostNodeSnapshot = (
+  node: HostNodeSnapshot,
+  createEventHandlers?: HostNodeEventHandlerFactory
+): ReactNode => projectNode(node, createEventHandlers, false);
+
+/**
+ * Projects a node as part of a complete document.
+ *
+ * The node identifier is included for elements with remote event bindings,
+ * even when no event-handler factory is provided during server rendering.
+ *
+ * @param node The node to project.
+ * @param createEventHandlers Optional factory for browser event handlers.
+ * @returns The corresponding React node.
+ */
+const projectDocumentNode = (node: HostNodeSnapshot, createEventHandlers?: HostNodeEventHandlerFactory): ReactNode =>
+  projectNode(node, createEventHandlers, true);
+
+/**
+ * Projects a Host Tree node with optional document-specific metadata.
+ *
+ * @param node The node to project.
+ * @param createEventHandlers Optional factory for browser event handlers.
+ * @param includeNodeId Whether to add the framework node identifier.
+ * @returns The corresponding React node.
+ */
+const projectNode = (
+  node: HostNodeSnapshot,
+  createEventHandlers: HostNodeEventHandlerFactory | undefined,
+  includeNodeId: boolean
+): ReactNode => {
   if (node.type === 'text') {
     return node.value;
   }
 
+  const eventProps =
+    includeNodeId && node.events.length > 0
+      ? {
+          'data-rlv-node-id': node.id,
+          ...createEventHandlers?.(node),
+        }
+      : {};
+
   const props = {
     ...node.props,
+    ...eventProps,
     key: node.id,
   };
 
-  return createElement(node.tagName, props, ...node.children.map(projectHostNodeSnapshot));
+  return createElement(
+    node.tagName,
+    props,
+    ...node.children.map((child) => projectNode(child, createEventHandlers, includeNodeId))
+  );
 };
 
 /**

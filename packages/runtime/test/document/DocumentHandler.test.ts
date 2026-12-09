@@ -26,7 +26,7 @@ function TestApp() {
 }
 
 describe('Document handler lifecycle', () => {
-  it('closes active sessions and unmounts their renderers when disposed', async () => {
+  it('returns a complete HTML document with bootstrap data and disposes its Session', async () => {
     effectMounted = false;
     effectCleanupCalled = false;
 
@@ -34,19 +34,44 @@ describe('Document handler lifecycle', () => {
       App: TestApp,
     });
 
-    let response: Response | undefined;
+    try {
+      let response: Response | undefined;
 
-    await act(async () => {
-      response = await handler.fetch(new Request('http://localhost/'));
-    });
+      await act(async () => {
+        response = await handler.fetch(new Request('http://localhost/'));
+      });
 
-    expect(response?.status).toBe(200);
-    expect(effectMounted).toBe(true);
-    expect(effectCleanupCalled).toBe(false);
+      expect(response?.status).toBe(200);
+      expect(response?.headers.get('content-type')).toBe('text/html; charset=utf-8');
 
-    await act(async () => {
-      await handler.dispose();
-    });
+      const html = await response!.text();
+
+      expect(html).toMatch(/^<!DOCTYPE html>/i);
+      expect(html).toContain('<html lang="en">');
+      expect(html).toContain('<head>');
+      expect(html).toContain('<title>Test document</title>');
+      expect(html).toContain('<body>');
+      expect(html).toContain('Session content');
+      expect(effectMounted).toBe(true);
+      expect(effectCleanupCalled).toBe(false);
+
+      const bootstrapMatch = html.match(/<script id="rlv-bootstrap" type="application\/json">([\s\S]*?)<\/script>/);
+
+      expect(bootstrapMatch).not.toBeNull();
+
+      const bootstrapPayload: unknown = JSON.parse(bootstrapMatch![1]);
+
+      expect(bootstrapPayload).toMatchObject({
+        protocolVersion: 1,
+      });
+
+      expect(bootstrapPayload).toHaveProperty('sessionId');
+      expect(bootstrapPayload).toHaveProperty('hostTree');
+    } finally {
+      await act(async () => {
+        await handler.dispose();
+      });
+    }
 
     expect(effectCleanupCalled).toBe(true);
   });

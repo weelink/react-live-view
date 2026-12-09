@@ -1,8 +1,10 @@
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useSyncExternalStore } from 'react';
 
 import type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
+import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
 import type { HostTreeStore } from './HostTreeStore.js';
+import { createRemoteEventHandler } from './RemoteEventAdapter.js';
 
 /**
  * Properties accepted by the Host Tree React projection.
@@ -11,38 +13,43 @@ export interface HostTreeViewProps {
   /** The browser-side Host Tree store. */
   readonly store: HostTreeStore;
 
-  /**
-   * The original snapshot from the HTTP bootstrap payload.
-   *
-   * React uses this snapshot while hydrating the server-rendered document.
-   * After hydration, it reads the current snapshot from the store.
-   */
+  /** The original snapshot from the HTTP bootstrap payload. */
   readonly serverSnapshot: HostTreeSnapshot;
 
-  /**
-   * The original serialized bootstrap payload.
-   *
-   * This content is kept unchanged during Host Tree updates because the
-   * bootstrap script is framework-owned document infrastructure, not a
-   * mutable Host Tree node.
-   */
+  /** The original serialized bootstrap payload. */
   readonly bootstrapScriptContent: string;
+
+  /** Sends browser events to the server runtime. */
+  readonly onEvent: (message: ClientEventMessage) => void;
 }
 
 /**
  * React projection of the current browser-side Host Tree.
  *
- * The component subscribes to the HostTreeStore through
- * `useSyncExternalStore`. React DOM remains the sole owner of DOM mutations.
+ * React DOM remains the sole owner of DOM mutations. The component subscribes
+ * to the HostTreeStore and installs remote event handlers on projected nodes.
  *
- * During hydration, React uses the original bootstrap snapshot. Once
- * hydration completes, subsequent renders use the latest store snapshot.
- *
- * @param props The store and initial document bootstrap data.
+ * @param props The store, bootstrap data, and event transport callback.
  * @returns The projected complete HTML document.
  */
-export const HostTreeView = ({ store, serverSnapshot, bootstrapScriptContent }: HostTreeViewProps): ReactNode => {
+export const HostTreeView = ({
+  store,
+  serverSnapshot,
+  bootstrapScriptContent,
+  onEvent,
+}: HostTreeViewProps): ReactNode => {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, () => serverSnapshot);
 
-  return projectHostTreeDocument(snapshot, bootstrapScriptContent);
+  const createEventHandlers = useCallback(
+    (node: (typeof snapshot.root)[number] & { readonly type: 'element' }) =>
+      Object.fromEntries(
+        node.events.map((binding) => [
+          binding.propName,
+          createRemoteEventHandler(binding.id, binding.propName, onEvent),
+        ])
+      ),
+    [onEvent]
+  );
+
+  return projectHostTreeDocument(snapshot, bootstrapScriptContent, createEventHandlers);
 };

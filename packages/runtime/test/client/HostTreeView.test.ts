@@ -94,6 +94,7 @@ describe('HostTreeView', () => {
           store,
           serverSnapshot: initialSnapshot,
           bootstrapScriptContent,
+          onEvent: () => undefined,
         })
       );
     });
