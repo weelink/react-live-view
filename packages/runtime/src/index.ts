@@ -1,4 +1,14 @@
 export type {
+  HostTreeClientOptions,
+  HostTreeClientResult,
+  HostTreeClientTransport,
+} from './client/HostTreeClient.js';
+export { HostTreeClient } from './client/HostTreeClient.js';
+export type { HostTreeApplyResult } from './client/HostTreeStore.js';
+export { HostTreeStore, HostTreeStoreError } from './client/HostTreeStore.js';
+export type { HostTreeViewProps } from './client/HostTreeView.js';
+export { HostTreeView } from './client/HostTreeView.js';
+export type {
   DocumentHandler,
   DocumentHandlerOptions,
 } from './document/DocumentHandler.js';
@@ -86,5 +96,10 @@ export type {
 } from './renderer/ReactRenderer.js';
 export { createReactRenderer } from './renderer/ReactRenderer.js';
 export type { Session } from './session/Session.js';
+export type {
+  SessionConnection,
+  SessionConnectionLease,
+  SessionServerMessage,
+} from './session/SessionConnection.js';
 export type { SessionId } from './session/SessionId.js';
 export { SessionManager } from './session/SessionManager.js';

@@ -1,8 +1,7 @@
-import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 
 import { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
-import { projectHostNodeSnapshot } from '../renderer/HostTreeProjection.js';
+import { projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
 import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 
 /**
@@ -110,31 +109,15 @@ export const renderDocument = (snapshot: HostTreeSnapshot, sessionId: string): s
     hostTree: snapshot,
   };
 
-  const bootstrapScript = createElement(
-    'script',
-    {
-      id: 'rlv-bootstrap',
-      type: 'application/json',
-    },
-    serializeBootstrapPayload(payload)
-  );
+  const html = projectHostTreeDocument(snapshot, serializeBootstrapPayload(payload));
 
-  const body = createElement(
-    'body',
-    bodyNode.props,
-    ...bodyNode.children.map(projectHostNodeSnapshot),
-    bootstrapScript
-  );
-
-  const document = createElement('html', htmlNode.props, projectHostNodeSnapshot(headNode), body);
-
-  return `<!DOCTYPE html>${renderToString(document)}`;
+  return `<!DOCTYPE html>${renderToString(html)}`;
 };
 
 /**
  * Checks whether a snapshot node is an element.
  *
- * @param node The snapshot node to inspect.
+ * @param node The node to inspect.
  * @returns Whether the node is an element.
  */
 const isElementNode = (node: HostNodeSnapshot | undefined): node is ElementNodeSnapshot =>

@@ -2,13 +2,15 @@ import type { Effect } from 'effect';
 
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import type { ReactRenderer } from '../renderer/ReactRenderer.js';
+import type { SessionConnection, SessionConnectionLease } from './SessionConnection.js';
 import type { SessionId } from './SessionId.js';
 
 /**
  * Represents one isolated application session.
  *
- * A session owns its persistent React renderer and application state.
- * Its lifetime is independent of any individual transport connection.
+ * A Session owns its persistent React renderer, application state, Host Tree
+ * revision and currently attached client connection. Its lifetime is
+ * independent of any individual transport connection.
  */
 export interface Session {
   /** The unique identifier of this session. */
@@ -16,6 +18,36 @@ export interface Session {
 
   /** The persistent React renderer owned by this session. */
   readonly renderer: ReactRenderer;
+
+  /**
+   * Attaches a client connection and sends the current Host Tree snapshot.
+   *
+   * Any previously attached connection is replaced. The returned lease
+   * identifies this particular attachment.
+   *
+   * @param connection The transport adapter to attach.
+   * @returns The lease identifying this attachment.
+   */
+  readonly attachConnection: (connection: SessionConnection) => SessionConnectionLease;
+
+  /**
+   * Detaches a connection if its lease still identifies the active attachment.
+   *
+   * Detaching an obsolete lease has no effect.
+   *
+   * @param lease The lease returned by `attachConnection`.
+   */
+  readonly detachConnection: (lease: SessionConnectionLease) => void;
+
+  /**
+   * Sends the current complete Host Tree snapshot to the active connection.
+   *
+   * This is used when the client requests recovery after detecting a revision
+   * gap. Requests associated with obsolete connections are ignored.
+   *
+   * @param lease The lease of the requesting connection.
+   */
+  readonly sendSnapshot: (lease: SessionConnectionLease) => void;
 
   /**
    * Dispatches a validated browser event to the corresponding server handler.
