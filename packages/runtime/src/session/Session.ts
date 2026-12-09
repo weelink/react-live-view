@@ -50,14 +50,15 @@ export interface Session {
   readonly sendSnapshot: (lease: SessionConnectionLease) => void;
 
   /**
-   * Dispatches a validated browser event to the corresponding server handler.
+   * Dispatches a browser event only if its connection is still active.
    *
    * The handler is started without waiting for its asynchronous completion.
    * Any Promise returned by the handler is supervised by the Session scope.
    *
    * @param message The validated client event message.
+   * @param lease The lease of the connection that supplied the event.
    * @returns An Effect that performs the dispatch and starts any asynchronous
    * handler work in the Session scope.
    */
-  readonly dispatchEvent: (message: ClientEventMessage) => Effect.Effect<void>;
+  readonly dispatchEvent: (message: ClientEventMessage, lease: SessionConnectionLease) => Effect.Effect<void>;
 }

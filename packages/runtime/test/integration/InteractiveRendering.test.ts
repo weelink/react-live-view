@@ -144,7 +144,7 @@ describe('Interactive rendering integration', () => {
       let eventWork: Promise<void> | undefined;
 
       const onEvent = (message: ClientEventMessage): void => {
-        eventWork = runtime.runPromise(session.dispatchEvent(message));
+        eventWork = runtime.runPromise(session.dispatchEvent(message, lease));
       };
 
       await act(async () => {

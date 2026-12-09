@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Context, Effect, Layer, Scope } from 'effect';
+
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 import type { HostTree } from '../renderer/HostTree.js';
@@ -239,9 +240,14 @@ export class SessionFactory extends Context.Service<
             closeConnection(active.connection);
           };
 
-          const dispatchEvent = (message: ClientEventMessage): Effect.Effect<void> =>
+          const dispatchEvent = (message: ClientEventMessage, lease: SessionConnectionLease): Effect.Effect<void> =>
             Effect.gen(function* () {
               const result = yield* Effect.sync(() => {
+                // A replaced connection must not dispatch events into this Session.
+                if (activeConnection?.lease !== lease) {
+                  return undefined;
+                }
+
                 try {
                   return renderer.dispatchEvent(message.bindingId, message.event);
                 } catch (error) {

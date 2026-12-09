@@ -103,3 +103,4 @@ export type {
 } from './session/SessionConnection.js';
 export type { SessionId } from './session/SessionId.js';
 export { SessionManager } from './session/SessionManager.js';
+export type { DuplexTransport } from './transport/DuplexTransport.js';

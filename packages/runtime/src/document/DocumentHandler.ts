@@ -1,9 +1,13 @@
 import { Effect, ManagedRuntime, Option } from 'effect';
 import { type ComponentType, createElement } from 'react';
-
+import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
+import type { Session } from '../session/Session.js';
+import type { SessionConnectionLease } from '../session/SessionConnection.js';
 import type { SessionId } from '../session/SessionId.js';
 import { SessionManager } from '../session/SessionManager.js';
+import type { DuplexTransport } from '../transport/DuplexTransport.js';
+import { createSessionConnectionHandler } from '../transport/SessionConnectionHandler.js';
 import { renderDocument } from './DocumentRenderer.js';
 
 /**
@@ -14,7 +18,7 @@ export interface DocumentHandlerOptions {
   readonly App: ComponentType;
 
   /**
-   * Called when document rendering or Session cleanup fails.
+   * Called when document rendering, connection handling, or Session cleanup fails.
    *
    * The original error is not exposed in the HTTP response.
    */
@@ -22,7 +26,7 @@ export interface DocumentHandlerOptions {
 }
 
 /**
- * A Web Standard document request handler.
+ * A Web Standard document and Session connection handler.
  */
 export interface DocumentHandler {
   /**
@@ -36,6 +40,14 @@ export interface DocumentHandler {
   readonly fetch: (request: Request) => Promise<Response>;
 
   /**
+   * Attaches a transport to an existing Session.
+   *
+   * @param sessionId The Session identifier from the document bootstrap payload.
+   * @param transport The bidirectional text transport.
+   */
+  readonly connect: (sessionId: string, transport: DuplexTransport) => Promise<void>;
+
+  /**
    * Disposes the handler and closes its application runtime.
    *
    * All Sessions still owned by the SessionManager are closed as part of
@@ -45,14 +57,17 @@ export interface DocumentHandler {
 }
 
 /**
- * Creates a Web Standard document handler.
+ * Creates a Web Standard document and Session connection handler.
  *
- * The handler owns one long-lived Effect ManagedRuntime. Sessions created
- * by incoming requests remain alive independently of those requests until
- * they are explicitly closed or the handler is disposed.
+ * The handler owns one long-lived Effect ManagedRuntime. HTTP requests and
+ * transport connections use the same SessionManager and application scope.
+ *
+ * Sessions created by incoming requests remain alive independently of those
+ * requests and their transport connections until explicitly closed or the
+ * handler is disposed.
  *
  * @param options The application component and optional error callback.
- * @returns A document handler with an explicit disposal lifecycle.
+ * @returns A document and connection handler with an explicit disposal lifecycle.
  */
 export const createDocumentHandler = (options: DocumentHandlerOptions): DocumentHandler => {
   const runtime = ManagedRuntime.make(SessionManager.layer);
@@ -61,9 +76,31 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
     try {
       options.onError?.(error);
     } catch {
-      // Error reporting must not prevent the handler from returning a response.
+      // Error reporting must not prevent runtime cleanup.
     }
   };
+
+  const connectionHandler = createSessionConnectionHandler({
+    getSession: async (id: SessionId): Promise<Session | undefined> =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const manager = yield* SessionManager;
+          const result = yield* manager.get(id);
+
+          return Option.isSome(result) ? result.value : undefined;
+        })
+      ),
+
+    dispatchEvent: async (
+      session: Session,
+      message: ClientEventMessage,
+      lease: SessionConnectionLease
+    ): Promise<void> => {
+      await runtime.runPromise(session.dispatchEvent(message, lease));
+    },
+
+    onError: reportError,
+  });
 
   const fetch = async (request: Request): Promise<Response> => {
     if (request.method !== 'GET') {
@@ -137,8 +174,13 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
     }
   };
 
+  const connect = async (sessionId: string, transport: DuplexTransport): Promise<void> => {
+    await connectionHandler.connect(sessionId as SessionId, transport);
+  };
+
   return {
     fetch,
+    connect,
     dispose: () => runtime.dispose(),
   };
 };
