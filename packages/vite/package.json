@@ -1,6 +1,25 @@
 {
   "name": "@react-live-view/vite",
   "version": "0.0.1",
+  "description": "Vite development-server integration for React Live View applications.",
+  "license": "MIT",
+  "author": "Jeroen Weelink",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/weelink/react-live-view.git",
+    "directory": "packages/vite"
+  },
+  "homepage": "https://github.com/weelink/react-live-view#readme",
+  "bugs": {
+    "url": "https://github.com/weelink/react-live-view/issues"
+  },
+  "keywords": [
+    "react",
+    "liveview",
+    "vite",
+    "server-driven-ui",
+    "vite-plugin"
+  ],
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",
@@ -19,6 +38,7 @@
     "dist"
   ],
   "scripts": {
+    "prepack": "pnpm run build",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
@@ -38,5 +58,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.1",
     "jsdom": "^31.0.1"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

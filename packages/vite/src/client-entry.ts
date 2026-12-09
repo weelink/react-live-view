@@ -1,5 +1,6 @@
+import { browserError } from './BrowserLogger.js';
 import { startBrowserSession } from './client.js';
 
 void startBrowserSession().catch((error: unknown) => {
-  console.error('Failed to start the Live View browser session.', error);
+  browserError('Failed to start browser session.', error);
 });

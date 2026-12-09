@@ -354,7 +354,7 @@ describe('React Live View Vite plugin', () => {
   }, 20_000);
 
   it('reloads the browser when an SSR-only application module changes', async () => {
-    const clientHotSend = vi.spyOn(server.environments.client.hot, 'send');
+    const hotSend = vi.spyOn(server.hot, 'send');
 
     const updatedSource = originalAppSource.replace(
       '<title>React Live View integration test</title>',
@@ -389,9 +389,12 @@ describe('React Live View Vite plugin', () => {
         }),
       ]);
 
+      const hasFullReload = (payload: unknown): boolean =>
+        typeof payload === 'object' && payload !== null && 'type' in payload && payload.type === 'full-reload';
+
       await waitForCondition(
-        () => clientHotSend.mock.calls.some(([event]) => event === 'full-reload'),
-        'the Vite client full-reload message'
+        () => hotSend.mock.calls.some(([payload]) => hasFullReload(payload)),
+        'the Vite full-reload message'
       );
 
       const response = await fetch(`${baseUrl}/`, {
@@ -406,7 +409,7 @@ describe('React Live View Vite plugin', () => {
 
       expect(document.title).toBe('React Live View HMR test');
     } finally {
-      clientHotSend.mockRestore();
+      hotSend.mockRestore();
     }
   }, 30_000);
 });

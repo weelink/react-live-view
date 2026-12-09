@@ -1,6 +1,24 @@
 {
   "name": "@react-live-view/runtime",
   "version": "0.0.1",
+  "description": "Server-side React renderer and session runtime for React Live View.",
+  "license": "MIT",
+  "author": "Jeroen Weelink",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/weelink/react-live-view.git",
+    "directory": "packages/runtime"
+  },
+  "homepage": "https://github.com/weelink/react-live-view#readme",
+  "bugs": {
+    "url": "https://github.com/weelink/react-live-view/issues"
+  },
+  "keywords": [
+    "react",
+    "liveview",
+    "server-driven-ui",
+    "react-renderer"
+  ],
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",
@@ -19,7 +37,8 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "prepack": "pnpm run build",
+    "build": "node ./build.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
@@ -28,14 +47,19 @@
     "react-dom": "^19.3.0"
   },
   "dependencies": {
-    "effect": "^4.2.1",
-    "react-reconciler": "0.34.0"
+    "effect": "^4.2.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/react-reconciler": "0.34.1",
+    "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-reconciler": "0.34.0",
+    "typescript": "^7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

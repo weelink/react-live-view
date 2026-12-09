@@ -39,6 +39,25 @@ interface BootstrapPayload {
   readonly hostTree: HostTreeSnapshot;
 }
 
+const RETRY_DELAYS = [250, 500, 1_000, 2_000] as const;
+
+const browserInfo = (message: string): void => {
+  console.info(`%c🟢 [react-live-view] %c${message}`, 'color: #16a34a; font-weight: bold', 'color: inherit');
+};
+
+const browserWarn = (message: string): void => {
+  console.warn(`%c⚠️ [react-live-view] %c${message}`, 'color: #d97706; font-weight: bold', 'color: inherit');
+};
+
+const browserError = (message: string, error?: Error): void => {
+  console.error(
+    `%c❌ [react-live-view] %c${message}`,
+    'color: #dc2626; font-weight: bold',
+    'color: inherit',
+    ...(error === undefined ? [] : [error])
+  );
+};
+
 /**
  * Reads and validates the bootstrap payload embedded in the document.
  *
@@ -115,13 +134,89 @@ const createWebSocketUrl = (path: string, sessionId: string): string => {
  * Waits until a WebSocket connection has opened.
  *
  * @param socket The WebSocket being opened.
+ * @throws If the connection fails or closes before opening.
  */
 const waitForOpen = (socket: WebSocket): Promise<void> =>
   new Promise((resolve, reject) => {
-    socket.onopen = () => resolve();
-    socket.onerror = () => reject(new Error('The Live View WebSocket connection failed to open.'));
-    socket.onclose = () => reject(new Error('The Live View WebSocket connection closed before opening.'));
+    let settled = false;
+
+    const cleanup = (): void => {
+      socket.onopen = null;
+      socket.onerror = null;
+      socket.onclose = null;
+    };
+
+    const succeed = (): void => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    const fail = (error: Error): void => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+
+    socket.onopen = succeed;
+
+    socket.onerror = () => {
+      fail(new Error('The Live View WebSocket connection failed to open.'));
+    };
+
+    socket.onclose = (event) => {
+      fail(
+        new Error(
+          `The Live View WebSocket closed before opening ` +
+            `(code: ${event.code}, reason: "${event.reason}", clean: ${event.wasClean}).`
+        )
+      );
+    };
   });
+
+/**
+ * Opens a WebSocket, retrying failures that occur before the connection opens.
+ *
+ * @param url The absolute WebSocket URL.
+ * @returns The successfully opened WebSocket.
+ * @throws If all connection attempts fail.
+ */
+const openWebSocketWithRetry = async (url: string): Promise<WebSocket> => {
+  for (let attempt = 0; ; attempt += 1) {
+    let socket: WebSocket | undefined;
+
+    try {
+      socket = new WebSocket(url);
+      await waitForOpen(socket);
+
+      browserInfo(attempt === 0 ? 'WebSocket connected.' : `WebSocket connected after ${attempt + 1} attempts.`);
+
+      return socket;
+    } catch (cause) {
+      socket?.close();
+
+      if (attempt >= RETRY_DELAYS.length) {
+        throw cause;
+      }
+
+      const delay = RETRY_DELAYS[attempt];
+
+      browserWarn(`WebSocket connection attempt ${attempt + 1} failed. Retrying in ${delay} ms.`);
+
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, delay);
+      });
+    }
+  }
+};
 
 /**
  * Starts the browser-side Live View runtime.
@@ -130,20 +225,18 @@ const waitForOpen = (socket: WebSocket): Promise<void> =>
  * @returns A handle for the active browser Session.
  */
 export const startBrowserSession = async (options: BrowserSessionOptions = {}): Promise<BrowserSession> => {
-  const onError = options.onError ?? ((error: Error) => console.error(error));
+  const reportError = (error: Error): void => {
+    browserError(error.message, error);
+    options.onError?.(error);
+  };
+
   const bootstrap = readBootstrapPayload();
   const bootstrapScriptContent = document.getElementById('rlv-bootstrap')?.textContent ?? '';
   const store = new HostTreeStore(bootstrap.hostTree);
 
   const webSocketPath = options.webSocketPath ?? '/__rlv/ws';
-  const socket = new WebSocket(createWebSocketUrl(webSocketPath, bootstrap.sessionId));
-
-  try {
-    await waitForOpen(socket);
-  } catch (cause) {
-    socket.close();
-    throw cause;
-  }
+  const webSocketUrl = createWebSocketUrl(webSocketPath, bootstrap.sessionId);
+  const socket = await openWebSocketWithRetry(webSocketUrl);
 
   const transport = {
     send: (message: Parameters<typeof encodeProtocolMessageJson>[0]) => {
@@ -164,14 +257,33 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
   const client = new HostTreeClient({
     store,
     transport,
-    onError,
+    onError: reportError,
   });
 
-  socket.onerror = () => onError(new Error('The Live View WebSocket encountered an error.'));
-  socket.onclose = () => onError(new Error('The Live View WebSocket connection closed.'));
+  let closed = false;
+
+  socket.onerror = () => {
+    reportError(new Error('The Live View WebSocket encountered an error.'));
+  };
+
+  socket.onclose = (event) => {
+    if (closed) {
+      return;
+    }
+
+    const details = `code: ${event.code}, reason: "${event.reason}", clean: ${event.wasClean}`;
+
+    if (event.code === 1000 || event.code === 1001) {
+      browserInfo(`WebSocket closed normally (${details}).`);
+      return;
+    }
+
+    reportError(new Error(`The Live View WebSocket closed unexpectedly (${details}).`));
+  };
+
   socket.onmessage = (event: MessageEvent<unknown>) => {
     if (typeof event.data !== 'string') {
-      onError(new Error('The Live View WebSocket received a non-text message.'));
+      reportError(new Error('The Live View WebSocket received a non-text message.'));
       return;
     }
 
@@ -195,8 +307,6 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
     throw cause;
   }
 
-  let closed = false;
-
   return {
     store,
 
@@ -205,6 +315,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         return;
       }
 
+      browserInfo('Browser session closed.');
       closed = true;
       root.unmount();
       socket.close();

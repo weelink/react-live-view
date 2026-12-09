@@ -6,6 +6,7 @@ import { createDocumentHandler, type DocumentHandler } from '@react-live-view/ru
 import type { ComponentType } from 'react';
 import type { HtmlTagDescriptor, Plugin, ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
+import { serverError, serverInfo, serverLifecycle, serverWarn } from './ServerLogger.js';
 import { createWebSocketTransport } from './WebSocketTransport.js';
 
 const virtualClientModuleId = 'virtual:react-live-view/client';
@@ -68,10 +69,12 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
   let disposed = false;
 
   const reportError = (error: unknown): void => {
+    serverError('Development server error.', error);
+
     try {
       options.onError?.(error);
-    } catch {
-      // Error reporting must not interrupt server cleanup.
+    } catch (reportingError) {
+      serverError('Error handler failed.', reportingError);
     }
   };
 
@@ -106,6 +109,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     }
 
     disposed = true;
+    serverLifecycle('Stopping development server integration.');
 
     const socketServer = webSocketServer;
     webSocketServer = undefined;
@@ -181,6 +185,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     }
 
     if (!isSameOrigin(request)) {
+      serverError('Rejected WebSocket connection due to an origin mismatch.');
       rejectUpgrade(socket, 403, 'Forbidden');
       return;
     }
@@ -188,6 +193,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     const sessionId = url.searchParams.get('sessionId');
 
     if (sessionId === null || sessionId.length === 0) {
+      serverWarn('Rejected WebSocket connection without a Session ID.');
       rejectUpgrade(socket, 400, 'Bad Request');
       return;
     }
@@ -196,6 +202,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     const handler = documentHandler;
 
     if (disposed || socketServer === undefined || handler === undefined) {
+      serverWarn('Rejected WebSocket connection because the server is shutting down.');
       rejectUpgrade(socket, 503, 'Service Unavailable');
       return;
     }
@@ -205,12 +212,19 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       // and can be closed when the Vite server shuts down.
       socketServer.emit('connection', webSocket, request);
 
+      serverInfo('WebSocket connection accepted.', { sessionId });
+
       const transport = createWebSocketTransport(webSocket);
 
-      void handler.connect(sessionId, transport).catch((error: unknown) => {
-        reportError(error);
-        transport.close();
-      });
+      void handler
+        .connect(sessionId, transport)
+        .then(() => {
+          serverInfo('Session connected.', { sessionId });
+        })
+        .catch((error: unknown) => {
+          reportError(error);
+          transport.close();
+        });
     });
   };
 
@@ -283,7 +297,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       return [
         `import { startBrowserSession } from '@react-live-view/vite/client';`,
         `void startBrowserSession().catch((error) => {`,
-        `  console.error('Failed to start the Live View browser session.', error);`,
+        `  console.error('%c❌ [react-live-view] %cFailed to start browser session.', 'font-weight: bold; color: #2563eb;', 'color: inherit', error);`,
         `});`,
       ].join('\n');
     },
@@ -313,8 +327,12 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       }
 
       documentHandler = await loadDocumentHandler(server);
-      console.info('SSR module graph:', [...server.environments.ssr.moduleGraph.idToModuleMap.keys()]);
       webSocketServer = new WebSocketServer({ noServer: true });
+
+      serverInfo('Development server integration ready.', {
+        entry: options.entry,
+        webSocketPath,
+      });
 
       httpServer.on('upgrade', handleUpgrade);
       httpServer.once('close', () => {
@@ -415,7 +433,8 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
 
           // The client environment owns the browser HMR channel.
           // A full reload creates a fresh HTTP Session using the new handler.
-          server.environments.client.hot.send('full-reload');
+          serverLifecycle('Application updated; reloading browser sessions.');
+          server.hot.send({ type: 'full-reload' });
 
           // We handled this SSR update ourselves.
           return [];

@@ -13,7 +13,7 @@ class MockWebSocket extends EventEmitter {
 
   close(): void {
     this.readyState = WebSocket.CLOSED;
-    this.emit('close');
+    this.emit('close', 1000, Buffer.from(''));
   }
 
   receive(data: string, isBinary = false): void {

@@ -103,6 +103,7 @@ afterEach(() => {
 
   MockWebSocket.instances = [];
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   document.open();
   document.write('<!doctype html><html><head></head><body></body></html>');
   document.close();
@@ -166,6 +167,7 @@ describe('startBrowserSession', () => {
   });
 
   it('rejects when the WebSocket cannot be opened', async () => {
+    vi.useFakeTimers();
     vi.stubGlobal('WebSocket', MockWebSocket);
 
     document.open();
@@ -173,12 +175,23 @@ describe('startBrowserSession', () => {
     document.close();
 
     const starting = startBrowserSession();
+    const retryDelays = [250, 500, 1_000, 2_000];
 
-    const socket = MockWebSocket.instances[0];
+    // The initial attempt plus four retries.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const socket = MockWebSocket.instances[attempt];
 
-    socket?.close();
+      expect(socket).toBeDefined();
+
+      socket?.close();
+
+      if (attempt < retryDelays.length) {
+        await vi.advanceTimersByTimeAsync(retryDelays[attempt]!);
+      }
+    }
 
     await expect(starting).rejects.toThrow('closed before opening');
+    expect(MockWebSocket.instances).toHaveLength(5);
   });
 
   it('rejects when the bootstrap payload is missing', async () => {

@@ -1,5 +1,6 @@
 import type { DuplexTransport } from '@react-live-view/runtime';
 import { WebSocket } from 'ws';
+import { serverError, serverInfo, serverWarn } from './ServerLogger.js';
 
 /**
  * Adapts a `ws` WebSocket connection to the runtime's transport interface.
@@ -43,8 +44,19 @@ export const createWebSocketTransport = (socket: WebSocket): DuplexTransport => 
     }
   });
 
-  socket.on('close', () => {
+  socket.on('close', (code, reason) => {
     closed = true;
+
+    const details = {
+      code,
+      reason: reason?.toString() ?? '',
+    };
+
+    if (code === 1000 || code === 1001) {
+      serverInfo('WebSocket connection closed normally.', details);
+    } else {
+      serverWarn('WebSocket connection closed.', details);
+    }
 
     for (const handler of closeHandlers) {
       handler();
@@ -56,6 +68,7 @@ export const createWebSocketTransport = (socket: WebSocket): DuplexTransport => 
   });
 
   socket.on('error', (error) => {
+    serverError('WebSocket transport error.', error);
     notifyError(error);
   });
 
