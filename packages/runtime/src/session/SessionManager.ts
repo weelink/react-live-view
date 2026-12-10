@@ -87,7 +87,9 @@ export class SessionManager extends Context.Service<
             yield* Scope.addFinalizer(
               sessionScope,
               Ref.update(sessions, (current) => {
-                if (!current.has(id)) return current;
+                if (!current.has(id)) {
+                  return current;
+                }
 
                 const next = new Map(current);
                 next.delete(id);

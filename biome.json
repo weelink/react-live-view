@@ -29,7 +29,8 @@
         "noNonNullAssertion": "off",
         "useImportType": "warn",
         "useNodejsImportProtocol": "warn",
-        "noDescendingSpecificity": "off"
+        "noDescendingSpecificity": "off",
+        "useBlockStatements": "error"
       },
       "suspicious": {
         "noExplicitAny": "warn",
