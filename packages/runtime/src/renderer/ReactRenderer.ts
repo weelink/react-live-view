@@ -206,7 +206,7 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
 
     return {
       dispatched: true,
-      result: handler(event),
+      result: reconciler.flushSyncFromReconciler(() => handler(event)),
     };
   };
 

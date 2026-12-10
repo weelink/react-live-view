@@ -72,9 +72,8 @@ describe('HostTreeView', () => {
     const store = new HostTreeStore(initialSnapshot);
     const html = renderDocument(initialSnapshot, 'session-1');
 
-    document.open();
-    document.write(html);
-    document.close();
+    const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
+    document.documentElement.replaceWith(document.importNode(parsedDocument.documentElement, true));
 
     const bootstrapScript = document.getElementById('rlv-bootstrap');
     expect(bootstrapScript).not.toBeNull();

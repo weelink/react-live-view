@@ -126,29 +126,31 @@ describe('Session connection delivery', () => {
   });
 
   it('replaces an active connection without allowing its old lease to detach the new one', async () => {
-    await runSessionTest(
-      Effect.gen(function* () {
-        const factory = yield* SessionFactory;
-        const session = yield* factory.make('session-test' as SessionId);
+    await act(async () => {
+      await runSessionTest(
+        Effect.gen(function* () {
+          const factory = yield* SessionFactory;
+          const session = yield* factory.make('session-test' as SessionId);
 
-        const first = makeConnection();
-        const firstLease = session.attachConnection(first.connection);
+          const first = makeConnection();
+          const firstLease = session.attachConnection(first.connection);
 
-        const second = makeConnection();
-        const secondLease = session.attachConnection(second.connection);
+          const second = makeConnection();
+          const secondLease = session.attachConnection(second.connection);
 
-        expect(first.connection.close).toHaveBeenCalledOnce();
-        expect(second.connection.close).not.toHaveBeenCalled();
+          expect(first.connection.close).toHaveBeenCalledOnce();
+          expect(second.connection.close).not.toHaveBeenCalled();
 
-        session.detachConnection(firstLease);
+          session.detachConnection(firstLease);
 
-        expect(second.connection.close).not.toHaveBeenCalled();
+          expect(second.connection.close).not.toHaveBeenCalled();
 
-        session.detachConnection(secondLease);
+          session.detachConnection(secondLease);
 
-        expect(second.connection.close).toHaveBeenCalledOnce();
-      })
-    );
+          expect(second.connection.close).toHaveBeenCalledOnce();
+        })
+      );
+    });
   });
 
   it('sends the latest snapshot when the active connection requests recovery', async () => {
@@ -188,18 +190,20 @@ describe('Session connection delivery', () => {
   });
 
   it('closes the active connection when the Session scope ends', async () => {
-    let connection: ReturnType<typeof makeConnection> | undefined;
+    await act(async () => {
+      let connection: ReturnType<typeof makeConnection> | undefined;
 
-    await runSessionTest(
-      Effect.gen(function* () {
-        const factory = yield* SessionFactory;
-        const session = yield* factory.make('session-test' as SessionId);
+      await runSessionTest(
+        Effect.gen(function* () {
+          const factory = yield* SessionFactory;
+          const session = yield* factory.make('session-test' as SessionId);
 
-        connection = makeConnection();
-        session.attachConnection(connection.connection);
-      })
-    );
+          connection = makeConnection();
+          session.attachConnection(connection.connection);
+        })
+      );
 
-    expect(connection?.connection.close).toHaveBeenCalledOnce();
+      expect(connection?.connection.close).toHaveBeenCalledOnce();
+    });
   });
 });

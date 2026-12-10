@@ -1,8 +1,11 @@
 import { Effect, Exit, Layer, Option, Scope } from 'effect';
 import { describe, expect, it } from 'vitest';
-
+import type { Session } from '../src/session/Session.js';
 import { SessionFactory } from '../src/session/SessionFactory.js';
+import type { SessionId } from '../src/session/SessionId.js';
 import { SessionManager } from '../src/session/SessionManager.js';
+
+const makeTestSession = (id: SessionId): Session => ({ id }) as Session;
 
 describe('SessionManager', () => {
   it('creates and retrieves sessions', async () => {
@@ -89,7 +92,7 @@ describe('SessionManager', () => {
               })
             );
 
-            return { id };
+            return makeTestSession(id);
           }),
       })
     );
@@ -157,7 +160,7 @@ describe('SessionManager', () => {
             yield* Effect.sleep('20 millis');
 
             active -= 1;
-            return { id };
+            return makeTestSession(id);
           }),
       })
     );

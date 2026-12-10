@@ -104,18 +104,17 @@ afterEach(() => {
   MockWebSocket.instances = [];
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  document.open();
-  document.write('<!doctype html><html><head></head><body></body></html>');
-  document.close();
+  document.documentElement.innerHTML = '<head></head><body></body>';
 });
 
 describe('startBrowserSession', () => {
   it('connects using the bootstrap Session ID and forwards browser events', async () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
 
-    document.open();
-    document.write(renderDocument(snapshot, 'session-123'));
-    document.close();
+    const html = renderDocument(snapshot, 'session-123');
+    const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
+
+    document.documentElement.replaceWith(document.importNode(parsedDocument.documentElement, true));
 
     const starting = startBrowserSession({
       onError: vi.fn(),
@@ -131,9 +130,10 @@ describe('startBrowserSession', () => {
     expect(url.searchParams.get('sessionId')).toBe('session-123');
     expect(url.protocol).toBe('ws:');
 
-    socket?.open();
-
-    const session = await starting;
+    const session = await act(async () => {
+      socket?.open();
+      return starting;
+    });
 
     const button = document.querySelector('button');
 
@@ -161,7 +161,9 @@ describe('startBrowserSession', () => {
       },
     });
 
-    session.close();
+    act(() => {
+      session.close();
+    });
 
     expect(socket?.readyState).toBe(MockWebSocket.CLOSED);
   });
@@ -170,9 +172,10 @@ describe('startBrowserSession', () => {
     vi.useFakeTimers();
     vi.stubGlobal('WebSocket', MockWebSocket);
 
-    document.open();
-    document.write(renderDocument(snapshot, 'session-123'));
-    document.close();
+    const html = renderDocument(snapshot, 'session-123');
+    const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
+
+    document.documentElement.replaceWith(document.importNode(parsedDocument.documentElement, true));
 
     const starting = startBrowserSession();
     const retryDelays = [250, 500, 1_000, 2_000];

@@ -59,6 +59,10 @@ describe('Session.dispatchEvent', () => {
     const program = Effect.gen(function* () {
       const factory = yield* SessionFactory;
       const session = yield* factory.make('session-test' as SessionId);
+      const lease = session.attachConnection({
+        send: () => undefined,
+        close: () => undefined,
+      });
 
       act(() => {
         session.renderer.render(createElement('button', { onClick, type: 'button' }, 'Click'));
@@ -68,7 +72,7 @@ describe('Session.dispatchEvent', () => {
 
       expect(nodeId).toBeDefined();
 
-      yield* session.dispatchEvent(makeClickMessage(nodeId!));
+      yield* session.dispatchEvent(makeClickMessage(nodeId!), lease);
 
       expect(onClick).toHaveBeenCalledOnce();
     });
@@ -82,6 +86,10 @@ describe('Session.dispatchEvent', () => {
     const program = Effect.gen(function* () {
       const factory = yield* SessionFactory;
       const session = yield* factory.make('session-test' as SessionId);
+      const lease = session.attachConnection({
+        send: () => undefined,
+        close: () => undefined,
+      });
 
       act(() => {
         session.renderer.render(createElement(Counter));
@@ -102,7 +110,7 @@ describe('Session.dispatchEvent', () => {
       expect(textId).toBeDefined();
 
       act(() => {
-        Effect.runSync(session.dispatchEvent(makeClickMessage(buttonId!)));
+        Effect.runSync(session.dispatchEvent(makeClickMessage(buttonId!), lease));
       });
 
       expect(getNode(session.renderer.getHostTree(), textId!)).toMatchObject({
@@ -111,7 +119,9 @@ describe('Session.dispatchEvent', () => {
       });
     });
 
-    await Effect.runPromise(Effect.scoped(Effect.provide(program, SessionFactory.layer)));
+    await act(async () => {
+      await Effect.runPromise(Effect.scoped(Effect.provide(program, SessionFactory.layer)));
+    });
   });
 
   it('does not wait for an asynchronous event handler to complete', async () => {
@@ -124,6 +134,10 @@ describe('Session.dispatchEvent', () => {
     const program = Effect.gen(function* () {
       const factory = yield* SessionFactory;
       const session = yield* factory.make('session-test' as SessionId);
+      const lease = session.attachConnection({
+        send: () => undefined,
+        close: () => undefined,
+      });
 
       act(() => {
         session.renderer.render(createElement('button', { onClick, type: 'button' }, 'Click'));
@@ -133,7 +147,7 @@ describe('Session.dispatchEvent', () => {
 
       expect(nodeId).toBeDefined();
 
-      yield* session.dispatchEvent(makeClickMessage(nodeId!));
+      yield* session.dispatchEvent(makeClickMessage(nodeId!), lease);
 
       expect(onClick).toHaveBeenCalledOnce();
       expect(completeHandler).toBeDefined();
@@ -157,6 +171,10 @@ describe('Session.dispatchEvent', () => {
     const program = Effect.gen(function* () {
       const factory = yield* SessionFactory;
       const session = yield* factory.make('session-test' as SessionId);
+      const lease = session.attachConnection({
+        send: () => undefined,
+        close: () => undefined,
+      });
 
       act(() => {
         session.renderer.render(createElement('button', { onClick, type: 'button' }, 'Click'));
@@ -166,7 +184,7 @@ describe('Session.dispatchEvent', () => {
 
       expect(nodeId).toBeDefined();
 
-      yield* session.dispatchEvent(makeClickMessage(nodeId!));
+      yield* session.dispatchEvent(makeClickMessage(nodeId!), lease);
 
       expect(onClick).toHaveBeenCalledOnce();
       expect(reportError).toHaveBeenCalledWith('Unhandled error in a server-side React event handler.', handlerError);

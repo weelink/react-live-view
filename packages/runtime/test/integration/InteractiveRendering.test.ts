@@ -90,10 +90,8 @@ describe('Interactive rendering integration', () => {
       expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
 
       const responseHtml = await response.text();
-
-      document.open();
-      document.write(responseHtml);
-      document.close();
+      const parsedDocument = new DOMParser().parseFromString(responseHtml, 'text/html');
+      document.documentElement.replaceWith(document.importNode(parsedDocument.documentElement, true));
 
       const bootstrapScript = document.getElementById('rlv-bootstrap');
 
