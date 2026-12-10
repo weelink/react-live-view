@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import type { HostTreeSnapshot } from '@react-live-view/runtime';
-import { renderDocument } from '@react-live-view/runtime';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderDocument } from '../../runtime/src/document/DocumentRenderer.js';
+import type { HostTreeSnapshot } from '../../runtime/src/renderer/HostTreeSnapshot.js';
 import { startBrowserSession } from '../src/client.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
