@@ -1,3 +1,4 @@
+import { Effect, Exit, Option, Scope } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ClientEventMessage } from '../../src/protocol/MessageSchema.js';
@@ -111,30 +112,33 @@ interface FakeActiveConnection {
 
 interface FakeSession {
   readonly session: Session;
+  readonly scope: Scope.Closeable;
   readonly getActiveConnection: () => FakeActiveConnection | undefined;
   readonly sendSnapshot: ReturnType<typeof vi.fn>;
+  readonly dispatchEvent: ReturnType<typeof vi.fn>;
 }
 
 /**
- * Creates a minimal Session test double.
+ * Creates a minimal Session test double with an independently managed scope.
  *
  * Replacing a connection closes the previous transport after the new lease
  * has become active. Detaching an obsolete lease cannot detach the new one.
  *
  * @returns A Session test double and its inspection helpers.
  */
-const createFakeSession = (): FakeSession => {
+const createFakeSession = async (): Promise<FakeSession> => {
+  const scope = await Effect.runPromise(Scope.make());
+
   let activeConnection: FakeActiveConnection | undefined;
 
-  const sendSnapshot = vi.fn((lease: SessionConnectionLease) => {
-    if (activeConnection?.lease !== lease) {
-      return;
-    }
-  });
+  const sendSnapshot = vi.fn((_lease: SessionConnectionLease) => {});
+
+  const dispatchEvent = vi.fn((_message: ClientEventMessage, _lease: SessionConnectionLease) => {});
 
   const fake: Session = {
     id: 'test-session' as SessionId,
     renderer: undefined as never,
+    scope,
 
     attachConnection: (connection) => {
       const previous = activeConnection;
@@ -152,21 +156,26 @@ const createFakeSession = (): FakeSession => {
 
     detachConnection: (lease) => {
       if (activeConnection?.lease === lease) {
+        const connection = activeConnection.connection;
         activeConnection = undefined;
+        connection.close();
       }
     },
 
     sendSnapshot,
 
-    dispatchEvent: () => {
-      throw new Error('The fake Session dispatchEvent should not be called directly.');
-    },
+    dispatchEvent: (message, lease) =>
+      Effect.sync(() => {
+        dispatchEvent(message, lease);
+      }),
   };
 
   return {
     session: fake,
+    scope,
     getActiveConnection: () => activeConnection,
     sendSnapshot,
+    dispatchEvent,
   };
 };
 
@@ -197,20 +206,25 @@ const createClickMessage = (): ClientEventMessage => ({
   },
 });
 
+const closeSessionScope = (scope: Scope.Closeable) => Effect.runPromise(Scope.close(scope, Exit.void));
+
 describe('SessionConnectionHandler', () => {
   it('attaches a transport to the matching Session', async () => {
-    const fakeSession = createFakeSession();
+    const fakeSession = await createFakeSession();
     const transport = createTestTransport();
 
     const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent: async () => undefined,
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
     });
 
-    await handler.connect(sessionId, transport);
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
 
-    expect(fakeSession.getActiveConnection()).toBeDefined();
-    expect(transport.isClosed()).toBe(false);
+      expect(fakeSession.getActiveConnection()).toBeDefined();
+      expect(transport.isClosed()).toBe(false);
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
   });
 
   it('closes the transport when the Session does not exist', async () => {
@@ -218,47 +232,264 @@ describe('SessionConnectionHandler', () => {
     const onError = vi.fn();
 
     const handler = createSessionConnectionHandler({
-      getSession: async () => undefined,
-      dispatchEvent: async () => undefined,
+      getSession: () => Effect.succeed(Option.none()),
       onError,
     });
 
-    await handler.connect(sessionId, transport);
+    await Effect.runPromise(handler.connect(sessionId, transport));
 
     expect(transport.isClosed()).toBe(true);
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('closes the transport when Session lookup fails', async () => {
+  it('sends a snapshot when the client requests one', async () => {
+    const fakeSession = await createFakeSession();
     const transport = createTestTransport();
-    const error = new Error('Session lookup failed.');
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+    });
+
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
+
+      transport.emitMessage(
+        JSON.stringify({
+          protocolVersion: 1,
+          type: 'request-host-tree-snapshot',
+        })
+      );
+
+      await vi.waitFor(() => {
+        const active = fakeSession.getActiveConnection();
+
+        expect(active).toBeDefined();
+        expect(fakeSession.sendSnapshot).toHaveBeenCalledWith(active?.lease);
+      });
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('dispatches a validated client event with the active connection lease', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+    });
+
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
+
+      const message = createClickMessage();
+
+      transport.emitMessage(JSON.stringify(message));
+
+      await vi.waitFor(() => {
+        expect(fakeSession.dispatchEvent).toHaveBeenCalledTimes(1);
+      });
+
+      const active = fakeSession.getActiveConnection();
+
+      expect(fakeSession.dispatchEvent).toHaveBeenCalledWith(message, active?.lease);
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('closes the transport when the incoming JSON is invalid', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
     const onError = vi.fn();
 
     const handler = createSessionConnectionHandler({
-      getSession: async () => {
-        throw error;
-      },
-      dispatchEvent: async () => undefined,
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
       onError,
     });
 
-    await handler.connect(sessionId, transport);
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
 
-    expect(transport.isClosed()).toBe(true);
-    expect(onError).toHaveBeenCalledWith(error);
+      transport.emitMessage('{invalid-json');
+
+      await vi.waitFor(() => {
+        expect(transport.isClosed()).toBe(true);
+        expect(fakeSession.getActiveConnection()).toBeUndefined();
+      });
+
+      expect(onError).toHaveBeenCalledTimes(1);
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
   });
 
-  it('sends a snapshot when the client requests one', async () => {
-    const fakeSession = createFakeSession();
+  it('closes the transport when the client sends a server-to-client message', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+    const onError = vi.fn();
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+      onError,
+    });
+
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
+
+      transport.emitMessage(
+        JSON.stringify({
+          protocolVersion: 1,
+          type: 'host-tree-commit',
+          commitId: 'commit-1',
+          hostRevision: 1,
+          mutations: [],
+        })
+      );
+
+      await vi.waitFor(() => {
+        expect(transport.isClosed()).toBe(true);
+        expect(fakeSession.getActiveConnection()).toBeUndefined();
+      });
+
+      expect(onError).toHaveBeenCalledTimes(1);
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('closes the transport and detaches its lease when a transport error occurs', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+    const onError = vi.fn();
+    const error = new Error('Transport failed.');
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+      onError,
+    });
+
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
+
+      transport.emitError(error);
+
+      await vi.waitFor(() => {
+        expect(transport.isClosed()).toBe(true);
+        expect(fakeSession.getActiveConnection()).toBeUndefined();
+      });
+
+      expect(onError).toHaveBeenCalledWith(error);
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('does not let an old connection detach its replacement', async () => {
+    const fakeSession = await createFakeSession();
+    const firstTransport = createTestTransport();
+    const secondTransport = createTestTransport();
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+    });
+
+    try {
+      await Effect.runPromise(handler.connect(sessionId, firstTransport));
+      const firstLease = fakeSession.getActiveConnection()?.lease;
+
+      await Effect.runPromise(handler.connect(sessionId, secondTransport));
+      const secondLease = fakeSession.getActiveConnection()?.lease;
+
+      expect(firstLease).toBeDefined();
+      expect(secondLease).toBeDefined();
+      expect(secondLease).not.toBe(firstLease);
+      expect(firstTransport.isClosed()).toBe(true);
+      expect(secondTransport.isClosed()).toBe(false);
+      expect(fakeSession.getActiveConnection()?.lease).toBe(secondLease);
+
+      const message = createClickMessage();
+
+      secondTransport.emitMessage(JSON.stringify(message));
+
+      await vi.waitFor(() => {
+        expect(fakeSession.dispatchEvent).toHaveBeenCalledTimes(1);
+      });
+
+      expect(fakeSession.dispatchEvent).toHaveBeenCalledWith(message, secondLease);
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('encodes outgoing Session messages as protocol JSON', async () => {
+    const fakeSession = await createFakeSession();
     const transport = createTestTransport();
 
     const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent: async () => undefined,
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
     });
 
-    await handler.connect(sessionId, transport);
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
 
+      const active = fakeSession.getActiveConnection();
+
+      active?.connection.send({
+        protocolVersion: 1,
+        type: 'host-tree-commit',
+        commitId: 'commit-1',
+        hostRevision: 1,
+        mutations: [],
+      });
+
+      expect(transport.sent).toHaveLength(1);
+      expect(JSON.parse(transport.sent[0])).toEqual({
+        protocolVersion: 1,
+        type: 'host-tree-commit',
+        commitId: 'commit-1',
+        hostRevision: 1,
+        mutations: [],
+      });
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('closes and detaches the connection when the Session scope closes', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+    });
+
+    await Effect.runPromise(handler.connect(sessionId, transport));
+
+    expect(fakeSession.getActiveConnection()).toBeDefined();
+    expect(transport.isClosed()).toBe(false);
+
+    await closeSessionScope(fakeSession.scope);
+
+    expect(transport.isClosed()).toBe(true);
+    expect(fakeSession.getActiveConnection()).toBeUndefined();
+  });
+
+  it('unsubscribes transport listeners when the Session scope closes', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+    });
+
+    await Effect.runPromise(handler.connect(sessionId, transport));
+
+    expect(transport.onMessage).toBeDefined();
+
+    await closeSessionScope(fakeSession.scope);
+
+    // Events emitted after cleanup must no longer reach the connection Fiber.
     transport.emitMessage(
       JSON.stringify({
         protocolVersion: 1,
@@ -266,166 +497,6 @@ describe('SessionConnectionHandler', () => {
       })
     );
 
-    const active = fakeSession.getActiveConnection();
-
-    expect(active).toBeDefined();
-    expect(fakeSession.sendSnapshot).toHaveBeenCalledWith(active?.lease);
-  });
-
-  it('dispatches a validated client event with the active connection lease', async () => {
-    const fakeSession = createFakeSession();
-    const transport = createTestTransport();
-    const dispatchEvent = vi.fn(async () => undefined);
-
-    const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent,
-    });
-
-    await handler.connect(sessionId, transport);
-
-    const message = createClickMessage();
-
-    transport.emitMessage(JSON.stringify(message));
-
-    await vi.waitFor(() => {
-      expect(dispatchEvent).toHaveBeenCalledTimes(1);
-    });
-
-    const active = fakeSession.getActiveConnection();
-
-    expect(dispatchEvent).toHaveBeenCalledWith(fakeSession.session, message, active?.lease);
-  });
-
-  it('closes the transport when the incoming JSON is invalid', async () => {
-    const fakeSession = createFakeSession();
-    const transport = createTestTransport();
-    const onError = vi.fn();
-
-    const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent: async () => undefined,
-      onError,
-    });
-
-    await handler.connect(sessionId, transport);
-
-    transport.emitMessage('{invalid-json');
-
-    expect(transport.isClosed()).toBe(true);
-    expect(onError).toHaveBeenCalledTimes(1);
-    expect(fakeSession.getActiveConnection()).toBeUndefined();
-  });
-
-  it('closes the transport when the client sends a server-to-client message', async () => {
-    const fakeSession = createFakeSession();
-    const transport = createTestTransport();
-    const onError = vi.fn();
-
-    const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent: async () => undefined,
-      onError,
-    });
-
-    await handler.connect(sessionId, transport);
-
-    transport.emitMessage(
-      JSON.stringify({
-        protocolVersion: 1,
-        type: 'host-tree-commit',
-        commitId: 'commit-1',
-        hostRevision: 1,
-        mutations: [],
-      })
-    );
-
-    expect(transport.isClosed()).toBe(true);
-    expect(onError).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes the transport and detaches its lease when a transport error occurs', async () => {
-    const fakeSession = createFakeSession();
-    const transport = createTestTransport();
-    const onError = vi.fn();
-    const error = new Error('Transport failed.');
-
-    const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent: async () => undefined,
-      onError,
-    });
-
-    await handler.connect(sessionId, transport);
-
-    transport.emitError(error);
-
-    expect(transport.isClosed()).toBe(true);
-    expect(onError).toHaveBeenCalledWith(error);
-    expect(fakeSession.getActiveConnection()).toBeUndefined();
-  });
-
-  it('does not let an old connection detach its replacement', async () => {
-    const fakeSession = createFakeSession();
-    const firstTransport = createTestTransport();
-    const secondTransport = createTestTransport();
-    const dispatchEvent = vi.fn(async () => undefined);
-
-    const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent,
-    });
-
-    await handler.connect(sessionId, firstTransport);
-    const firstLease = fakeSession.getActiveConnection()?.lease;
-
-    await handler.connect(sessionId, secondTransport);
-    const secondLease = fakeSession.getActiveConnection()?.lease;
-
-    expect(firstLease).toBeDefined();
-    expect(secondLease).toBeDefined();
-    expect(secondLease).not.toBe(firstLease);
-    expect(firstTransport.isClosed()).toBe(true);
-    expect(secondTransport.isClosed()).toBe(false);
-    expect(fakeSession.getActiveConnection()?.lease).toBe(secondLease);
-
-    secondTransport.emitMessage(JSON.stringify(createClickMessage()));
-
-    await vi.waitFor(() => {
-      expect(dispatchEvent).toHaveBeenCalledTimes(1);
-    });
-
-    expect(dispatchEvent).toHaveBeenCalledWith(fakeSession.session, createClickMessage(), secondLease);
-  });
-
-  it('encodes outgoing Session messages as protocol JSON', async () => {
-    const fakeSession = createFakeSession();
-    const transport = createTestTransport();
-
-    const handler = createSessionConnectionHandler({
-      getSession: async () => fakeSession.session,
-      dispatchEvent: async () => undefined,
-    });
-
-    await handler.connect(sessionId, transport);
-
-    const active = fakeSession.getActiveConnection();
-
-    active?.connection.send({
-      protocolVersion: 1,
-      type: 'host-tree-commit',
-      commitId: 'commit-1',
-      hostRevision: 1,
-      mutations: [],
-    });
-
-    expect(transport.sent).toHaveLength(1);
-    expect(JSON.parse(transport.sent[0])).toEqual({
-      protocolVersion: 1,
-      type: 'host-tree-commit',
-      commitId: 'commit-1',
-      hostRevision: 1,
-      mutations: [],
-    });
+    expect(fakeSession.sendSnapshot).not.toHaveBeenCalled();
   });
 });

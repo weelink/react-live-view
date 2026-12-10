@@ -4,7 +4,6 @@ import { decodeProtocolMessageJson, encodeProtocolMessageJson } from '../protoco
 import type { Session } from '../session/Session.js';
 import type { SessionConnection, SessionConnectionLease } from '../session/SessionConnection.js';
 import type { SessionId } from '../session/SessionId.js';
-import type { SessionManager } from '../session/SessionManager.js';
 import type { DuplexTransport } from './DuplexTransport.js';
 
 /**
@@ -28,7 +27,7 @@ type ConnectionEvent =
 /**
  * Dependencies required by the Session connection handler.
  */
-export interface SessionConnectionHandlerOptions {
+export interface SessionConnectionHandlerOptions<R = never> {
   /**
    * Retrieves an active Session.
    *
@@ -38,7 +37,7 @@ export interface SessionConnectionHandlerOptions {
    * @param sessionId The identifier of the Session.
    * @returns An Effect containing the Session when it exists.
    */
-  readonly getSession: (sessionId: SessionId) => Effect.Effect<Option.Option<Session>, never, SessionManager>;
+  readonly getSession: (sessionId: SessionId) => Effect.Effect<Option.Option<Session>, never, R>;
 
   /** Reports unexpected connection or transport errors. */
   readonly onError?: (error: unknown) => void;
@@ -47,7 +46,7 @@ export interface SessionConnectionHandlerOptions {
 /**
  * Handles transport connections associated with application Sessions.
  */
-export interface SessionConnectionHandler {
+export interface SessionConnectionHandler<R = never> {
   /**
    * Connects a transport to an existing Session.
    *
@@ -61,7 +60,7 @@ export interface SessionConnectionHandler {
    * @param transport The bidirectional transport.
    * @returns An Effect that attaches the transport.
    */
-  readonly connect: (sessionId: SessionId, transport: DuplexTransport) => Effect.Effect<void, never, SessionManager>;
+  readonly connect: (sessionId: SessionId, transport: DuplexTransport) => Effect.Effect<void, never, R>;
 }
 
 /**
@@ -73,7 +72,9 @@ export interface SessionConnectionHandler {
  * @param options The Session lookup and optional error reporter.
  * @returns A handler that attaches transports to Sessions.
  */
-export const createSessionConnectionHandler = (options: SessionConnectionHandlerOptions): SessionConnectionHandler => {
+export const createSessionConnectionHandler = <R>(
+  options: SessionConnectionHandlerOptions<R>
+): SessionConnectionHandler<R> => {
   const reportError = (error: unknown): void => {
     try {
       options.onError?.(error);
@@ -166,6 +167,7 @@ export const createSessionConnectionHandler = (options: SessionConnectionHandler
 
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => {
+              closeTransport(transport, reportError);
               closed = true;
 
               for (const removeListener of unsubscribe.splice(0)) {
