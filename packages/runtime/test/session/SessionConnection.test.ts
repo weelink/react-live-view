@@ -206,4 +206,68 @@ describe('Session connection delivery', () => {
       expect(connection?.connection.close).toHaveBeenCalledOnce();
     });
   });
+
+  it('closes and detaches the connection when snapshot delivery fails', async () => {
+    await act(async () => {
+      await runSessionTest(
+        Effect.gen(function* () {
+          const factory = yield* SessionFactory;
+          const session = yield* factory.make('session-test' as SessionId);
+          const { connection } = makeConnection();
+          const lease = session.attachConnection(connection);
+          const error = new Error('Snapshot delivery failed.');
+
+          connection.send.mockImplementationOnce(() => {
+            throw error;
+          });
+
+          expect(() => session.sendSnapshot(lease)).toThrow(error);
+          expect(connection.close).toHaveBeenCalledOnce();
+
+          // The Session remains usable without the failed connection.
+          session.sendSnapshot(lease);
+
+          session.renderer.render(createElement('div', null, 'Still rendering'));
+
+          expect(connection.send).toHaveBeenCalledTimes(2);
+        })
+      );
+    });
+  });
+
+  it('closes and detaches the connection when commit delivery fails', async () => {
+    const reportError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await act(async () => {
+        await runSessionTest(
+          Effect.gen(function* () {
+            const factory = yield* SessionFactory;
+            const session = yield* factory.make('session-test' as SessionId);
+            const { connection, messages } = makeConnection();
+            session.attachConnection(connection);
+
+            const error = new Error('Commit delivery failed.');
+
+            connection.send.mockImplementationOnce(() => {
+              throw error;
+            });
+
+            session.renderer.render(createElement('div', null, 'First update'));
+
+            expect(connection.close).toHaveBeenCalledOnce();
+            expect(reportError).toHaveBeenCalledWith('Failed to deliver a Session Host Tree update.', error);
+
+            // Subsequent commits must not use the failed connection.
+            session.renderer.render(createElement('div', null, 'Second update'));
+
+            expect(connection.send).toHaveBeenCalledTimes(2);
+            expect(messages).toHaveLength(1);
+          })
+        );
+      });
+    } finally {
+      reportError.mockRestore();
+    }
+  });
 });

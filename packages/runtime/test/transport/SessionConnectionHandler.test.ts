@@ -23,6 +23,11 @@ interface TestTransport extends DuplexTransport {
   readonly isClosed: () => boolean;
   readonly emitMessage: (data: string) => void;
   readonly emitError: (error: Error) => void;
+  readonly listenerCount: () => {
+    readonly message: number;
+    readonly close: number;
+    readonly error: number;
+  };
 }
 
 /**
@@ -100,6 +105,12 @@ const createTestTransport = (): TestTransport => {
         handler(error);
       }
     },
+
+    listenerCount: () => ({
+      message: handlers.message.size,
+      close: handlers.close.size,
+      error: handlers.error.size,
+    }),
   };
 
   return transport;
@@ -227,6 +238,60 @@ describe('SessionConnectionHandler', () => {
     }
   });
 
+  it('reports and closes the transport when initial snapshot delivery fails', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+    const onError = vi.fn();
+    const error = new Error('Initial snapshot delivery failed.');
+
+    vi.spyOn(transport, 'send').mockImplementation(() => {
+      throw error;
+    });
+
+    const attachConnection = fakeSession.session.attachConnection;
+
+    vi.spyOn(fakeSession.session, 'attachConnection').mockImplementation((connection) => {
+      const lease = attachConnection(connection);
+
+      try {
+        connection.send({
+          protocolVersion: 1,
+          type: 'host-tree-snapshot',
+          hostRevision: 0,
+          snapshot: { root: [] },
+        });
+      } catch (error) {
+        fakeSession.session.detachConnection(lease);
+        throw error;
+      }
+
+      return lease;
+    });
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+      onError,
+    });
+
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
+
+      await vi.waitFor(() => {
+        expect(transport.isClosed()).toBe(true);
+        expect(transport.listenerCount()).toEqual({
+          message: 0,
+          close: 0,
+          error: 0,
+        });
+        expect(fakeSession.getActiveConnection()).toBeUndefined();
+      });
+
+      expect(onError).toHaveBeenCalledWith(error);
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
   it('closes the transport when the Session does not exist', async () => {
     const transport = createTestTransport();
     const onError = vi.fn();
@@ -266,6 +331,60 @@ describe('SessionConnectionHandler', () => {
         expect(active).toBeDefined();
         expect(fakeSession.sendSnapshot).toHaveBeenCalledWith(active?.lease);
       });
+    } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('reports a snapshot delivery failure and closes the transport', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+    const onError = vi.fn();
+    const error = new Error('Transport send failed.');
+
+    vi.spyOn(transport, 'send').mockImplementation(() => {
+      throw error;
+    });
+
+    fakeSession.sendSnapshot.mockImplementation((lease) => {
+      const active = fakeSession.getActiveConnection();
+
+      if (!active) {
+        return;
+      }
+
+      if (active.lease === lease) {
+        active.connection.send({
+          protocolVersion: 1,
+          type: 'host-tree-snapshot',
+          hostRevision: 0,
+          snapshot: { root: [] },
+        });
+      }
+    });
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+      onError,
+    });
+
+    try {
+      await Effect.runPromise(handler.connect(sessionId, transport));
+
+      transport.emitMessage(
+        JSON.stringify({
+          protocolVersion: 1,
+          type: 'request-host-tree-snapshot',
+        })
+      );
+
+      await vi.waitFor(() => {
+        expect(transport.isClosed()).toBe(true);
+        expect(fakeSession.getActiveConnection()).toBeUndefined();
+      });
+
+      expect(onError).toHaveBeenCalledWith(error);
+      expect(fakeSession.sendSnapshot).toHaveBeenCalledTimes(1);
     } finally {
       await closeSessionScope(fakeSession.scope);
     }

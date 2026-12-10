@@ -184,7 +184,24 @@ export const createSessionConnectionHandler = <R>(
             })
           );
 
-          lease = yield* Effect.sync(() => session.attachConnection(connection));
+          const attachedLease = yield* Effect.try({
+            try: () => session.attachConnection(connection),
+            catch: (error) => error,
+          }).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() => {
+                reportError(error);
+                closeTransport(transport, reportError);
+                return undefined;
+              })
+            )
+          );
+
+          if (attachedLease === undefined) {
+            return;
+          }
+
+          lease = attachedLease;
 
           while (true) {
             const event = yield* Queue.take(queue);
