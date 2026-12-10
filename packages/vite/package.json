@@ -1,6 +1,6 @@
 {
   "name": "@react-live-view/vite",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Vite development-server integration for React Live View applications.",
   "license": "MIT",
   "author": "Jeroen Weelink",
