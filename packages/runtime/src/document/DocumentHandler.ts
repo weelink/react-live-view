@@ -1,9 +1,6 @@
 import { Effect, ManagedRuntime, Option } from 'effect';
 import { type ComponentType, createElement } from 'react';
-import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
-import type { Session } from '../session/Session.js';
-import type { SessionConnectionLease } from '../session/SessionConnection.js';
 import type { SessionId } from '../session/SessionId.js';
 import { SessionManager } from '../session/SessionManager.js';
 import type { DuplexTransport } from '../transport/DuplexTransport.js';
@@ -44,6 +41,7 @@ export interface DocumentHandler {
    *
    * @param sessionId The Session identifier from the document bootstrap payload.
    * @param transport The bidirectional text transport.
+   * @returns A Promise that resolves after the connection has been attached.
    */
   readonly connect: (sessionId: string, transport: DuplexTransport) => Promise<void>;
 
@@ -52,6 +50,8 @@ export interface DocumentHandler {
    *
    * All Sessions still owned by the SessionManager are closed as part of
    * application-scope cleanup.
+   *
+   * @returns A Promise that resolves when runtime cleanup has completed.
    */
   readonly dispose: () => Promise<void>;
 }
@@ -81,23 +81,11 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
   };
 
   const connectionHandler = createSessionConnectionHandler({
-    getSession: async (id: SessionId): Promise<Session | undefined> =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const manager = yield* SessionManager;
-          const result = yield* manager.get(id);
-
-          return Option.isSome(result) ? result.value : undefined;
-        })
-      ),
-
-    dispatchEvent: async (
-      session: Session,
-      message: ClientEventMessage,
-      lease: SessionConnectionLease
-    ): Promise<void> => {
-      await runtime.runPromise(session.dispatchEvent(message, lease));
-    },
+    getSession: (id: SessionId) =>
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        return yield* manager.get(id);
+      }),
 
     onError: reportError,
   });
@@ -174,9 +162,8 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
     }
   };
 
-  const connect = async (sessionId: string, transport: DuplexTransport): Promise<void> => {
-    await connectionHandler.connect(sessionId as SessionId, transport);
-  };
+  const connect = (sessionId: string, transport: DuplexTransport): Promise<void> =>
+    runtime.runPromise(connectionHandler.connect(sessionId as SessionId, transport));
 
   return {
     fetch,

@@ -279,6 +279,7 @@ export class SessionFactory extends Context.Service<
           return {
             id,
             renderer,
+            scope,
             attachConnection,
             detachConnection,
             sendSnapshot,
