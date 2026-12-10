@@ -14,33 +14,31 @@ export interface InMemoryTransportPair {
 /**
  * Creates two connected in-memory transports.
  *
- * Messages sent through one transport are delivered synchronously to the
- * message listeners of the other transport. Closing either transport closes
- * both ends and notifies their close listeners.
+ * Messages sent through one transport are delivered to the message listeners
+ * of the other transport. Messages are buffered until a listener is registered.
+ * Closing either transport closes both ends and notifies their close listeners.
  *
  * @returns A connected client/server transport pair.
  */
 export const createInMemoryTransportPair = (): InMemoryTransportPair => {
   interface Endpoint {
     closed: boolean;
+    pendingMessages: string[];
     messageListeners: Set<(data: string) => void>;
     closeListeners: Set<() => void>;
     errorListeners: Set<(error: Error) => void>;
   }
 
-  const client: Endpoint = {
+  const createEndpoint = (): Endpoint => ({
     closed: false,
+    pendingMessages: [],
     messageListeners: new Set(),
     closeListeners: new Set(),
     errorListeners: new Set(),
-  };
+  });
 
-  const server: Endpoint = {
-    closed: false,
-    messageListeners: new Set(),
-    closeListeners: new Set(),
-    errorListeners: new Set(),
-  };
+  const client = createEndpoint();
+  const server = createEndpoint();
 
   const closePair = (): void => {
     if (client.closed && server.closed) {
@@ -52,6 +50,9 @@ export const createInMemoryTransportPair = (): InMemoryTransportPair => {
 
     const clientListeners = [...client.closeListeners];
     const serverListeners = [...server.closeListeners];
+
+    client.pendingMessages = [];
+    server.pendingMessages = [];
 
     client.messageListeners.clear();
     server.messageListeners.clear();
@@ -75,6 +76,11 @@ export const createInMemoryTransportPair = (): InMemoryTransportPair => {
         throw new Error('Cannot send through a closed transport.');
       }
 
+      if (remote.messageListeners.size === 0) {
+        remote.pendingMessages.push(data);
+        return;
+      }
+
       for (const listener of [...remote.messageListeners]) {
         listener(data);
       }
@@ -88,6 +94,13 @@ export const createInMemoryTransportPair = (): InMemoryTransportPair => {
       }
 
       local.messageListeners.add(handler);
+
+      if (local.pendingMessages.length > 0) {
+        for (const message of local.pendingMessages.splice(0)) {
+          handler(message);
+        }
+      }
+
       return () => local.messageListeners.delete(handler);
     },
 
