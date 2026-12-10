@@ -6,7 +6,7 @@ Write ordinary React function components and hooks. Components execute on the se
 
 The project is inspired by Phoenix LiveView and aims to bring the React component model to server-driven applications.
 
-> **Experimental:** This is an early development release (`0.0.1`). APIs and protocol details may change between releases. It is not recommended for production use.
+> **Experimental:** This is an early development release. APIs and protocol details may change between releases. It is not recommended for production use.
 
 ## Packages
 
@@ -19,7 +19,7 @@ The project is inspired by Phoenix LiveView and aims to bring the React componen
 
 - Node.js compatible with your chosen Vite version.
 - React 19.3 or later within the React 19 release line.
-- Vite 6 or 7.
+- Vite 6, 7 or 8.
 - pnpm, npm or another compatible package manager.
 
 ## Installation

@@ -4,7 +4,7 @@ Vite development-server integration for [React Live View](https://github.com/wee
 
 Use ordinary React function components and hooks. Components execute on the server, while the browser displays the UI and forwards user interactions to the server over WebSocket.
 
-> **Experimental:** This package is part of an early development release (`0.0.1`). APIs and protocol details may change. It is not recommended for production use.
+> **Experimental:** This package is part of an early development release. APIs and protocol details may change. It is not recommended for production use.
 
 ## Requirements
 

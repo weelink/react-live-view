@@ -4,7 +4,7 @@ The server-side runtime for [React Live View](https://github.com/weelink/react-l
 
 The runtime provides the server-side React renderer, persistent Host Tree, Session lifecycle, document rendering, and the protocol used to synchronize browser interactions with the server.
 
-> **Experimental:** This package is part of an early development release (`0.0.1`). APIs and protocol details may change. It is not recommended for production use.
+> **Experimental:** This package is part of an early development release. APIs and protocol details may change. It is not recommended for production use.
 
 ## Installation
 
