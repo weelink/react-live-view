@@ -66,8 +66,8 @@ jobs:
 
       - name: Stage runtime
         working-directory: packages/runtime
-        run: npm stage publish
+        run: pnpm stage publish
 
       - name: Stage Vite plugin
         working-directory: packages/vite
-        run: npm stage publish
+        run: pnpm stage publish
