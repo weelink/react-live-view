@@ -1,5 +1,11 @@
 packages:
   - "packages/*"
   - "examples/*"
+
 allowBuilds:
   esbuild: true
+
+tasks:
+  typecheck:
+    dependsOn:
+      - ^build

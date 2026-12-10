@@ -1,0 +1,73 @@
+name: Publish
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Stage packages
+    if: github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org/
+          package-manager-cache: false
+
+      - name: Setup npm CLI
+        run: npm install --global npm@11.21.3
+
+      - name: Verify npm CLI version
+        run: |
+          NPM_VERSION=$(npm --version)
+          echo "Using npm $NPM_VERSION"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify release version
+        shell: bash
+        run: |
+          RELEASE_VERSION="${GITHUB_REF_NAME#v}"
+          RUNTIME_VERSION=$(node -p "require('./packages/runtime/package.json').version")
+          VITE_VERSION=$(node -p "require('./packages/vite/package.json').version")
+
+          if [[ "$RELEASE_VERSION" != "$RUNTIME_VERSION" ]]; then
+            echo "Release tag version does not match runtime package version."
+            exit 1
+          fi
+
+          if [[ "$RELEASE_VERSION" != "$VITE_VERSION" ]]; then
+            echo "Release tag version does not match vite package version."
+            exit 1
+          fi
+
+      - name: Stage runtime
+        working-directory: packages/runtime
+        run: npm stage publish
+
+      - name: Stage Vite plugin
+        working-directory: packages/vite
+        run: npm stage publish
