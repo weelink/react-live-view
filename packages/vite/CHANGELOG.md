@@ -1,5 +1,13 @@
 # @react-live-view/vite
 
+## 0.0.3
+
+### Patch Changes
+
+- fe8a331: Fix workspace dependency resolution in npm published packages
+- Updated dependencies [fe8a331]
+  - @react-live-view/runtime@0.0.3
+
 ## 0.0.2
 
 ### Patch Changes
