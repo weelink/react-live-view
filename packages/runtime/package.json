@@ -1,6 +1,6 @@
 {
   "name": "@react-live-view/runtime",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Server-side React renderer and session runtime for React Live View.",
   "license": "MIT",
   "author": "Jeroen Weelink",
