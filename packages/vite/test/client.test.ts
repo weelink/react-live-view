@@ -47,13 +47,17 @@ class MockWebSocket {
     this.onmessage?.({ data } as MessageEvent);
   }
 
-  close(): void {
+  close(code = 1006, reason = ''): void {
     if (this.readyState === MockWebSocket.CLOSED) {
       return;
     }
 
     this.readyState = MockWebSocket.CLOSED;
-    this.onclose?.({} as CloseEvent);
+    this.onclose?.({
+      code,
+      reason,
+      wasClean: code === 1000 || code === 1001,
+    } as CloseEvent);
   }
 }
 
@@ -96,6 +100,21 @@ const snapshot: HostTreeSnapshot = {
   ],
 };
 
+const createSnapshotMessage = (): string =>
+  JSON.stringify({
+    protocolVersion: 1,
+    type: 'host-tree-snapshot',
+    hostRevision: 1,
+    snapshot,
+  });
+
+const installDocument = (): void => {
+  const html = renderDocument(snapshot, 'session-123');
+  const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
+
+  document.documentElement.replaceWith(document.importNode(parsedDocument.documentElement, true));
+};
+
 afterEach(() => {
   for (const socket of MockWebSocket.instances) {
     socket.close();
@@ -111,10 +130,7 @@ describe('startBrowserSession', () => {
   it('connects using the bootstrap Session ID and forwards browser events', async () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
 
-    const html = renderDocument(snapshot, 'session-123');
-    const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
-
-    document.documentElement.replaceWith(document.importNode(parsedDocument.documentElement, true));
+    installDocument();
 
     const starting = startBrowserSession({
       onError: vi.fn(),
@@ -168,14 +184,106 @@ describe('startBrowserSession', () => {
     expect(socket?.readyState).toBe(MockWebSocket.CLOSED);
   });
 
+  it('reconnects with the same Session ID and reuses the browser store', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', MockWebSocket);
+
+    installDocument();
+
+    const starting = startBrowserSession();
+    const firstSocket = MockWebSocket.instances[0];
+
+    const session = await act(async () => {
+      firstSocket?.open();
+      return starting;
+    });
+
+    const store = session.store;
+    const button = document.querySelector('button');
+
+    expect(button).not.toBeNull();
+
+    firstSocket?.close(1006, 'Connection lost');
+
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(250);
+
+    const secondSocket = MockWebSocket.instances[1];
+
+    expect(secondSocket).toBeDefined();
+
+    const firstUrl = new URL(firstSocket?.url ?? '');
+    const secondUrl = new URL(secondSocket?.url ?? '');
+
+    expect(secondUrl.searchParams.get('sessionId')).toBe(firstUrl.searchParams.get('sessionId'));
+    expect(secondUrl.searchParams.get('sessionId')).toBe('session-123');
+
+    secondSocket?.open();
+
+    await vi.waitFor(() => {
+      expect(secondSocket?.onmessage).not.toBeNull();
+    });
+
+    await act(async () => {
+      secondSocket?.receive(createSnapshotMessage());
+    });
+
+    expect(session.store).toBe(store);
+    expect(document.querySelector('button')).toBe(button);
+
+    await act(async () => {
+      button?.click();
+    });
+
+    expect(secondSocket?.sent).toHaveLength(1);
+
+    const sentMessage = JSON.parse(secondSocket?.sent[0] ?? '{}');
+
+    expect(sentMessage).toMatchObject({
+      protocolVersion: 1,
+      type: 'client-event',
+      bindingId: 'button-1:onClick',
+    });
+
+    act(() => {
+      session.close();
+    });
+
+    expect(secondSocket?.readyState).toBe(MockWebSocket.CLOSED);
+  });
+
+  it('stops reconnecting when the browser session is closed during a retry delay', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', MockWebSocket);
+
+    installDocument();
+
+    const starting = startBrowserSession();
+    const firstSocket = MockWebSocket.instances[0];
+
+    const session = await act(async () => {
+      firstSocket?.open();
+      return starting;
+    });
+
+    firstSocket?.close(1006, 'Connection lost');
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    act(() => {
+      session.close();
+    });
+
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(MockWebSocket.instances).toHaveLength(1);
+  });
+
   it('rejects when the WebSocket cannot be opened', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('WebSocket', MockWebSocket);
 
-    const html = renderDocument(snapshot, 'session-123');
-    const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
-
-    document.documentElement.replaceWith(document.importNode(parsedDocument.documentElement, true));
+    installDocument();
 
     const starting = startBrowserSession();
     const retryDelays = [250, 500, 1_000, 2_000];

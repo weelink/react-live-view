@@ -1,6 +1,7 @@
 import { Effect, ManagedRuntime, Option } from 'effect';
 import { type ComponentType, createElement } from 'react';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
+import { SessionFactory } from '../session/SessionFactory.js';
 import type { SessionId } from '../session/SessionId.js';
 import { SessionManager } from '../session/SessionManager.js';
 import type { DuplexTransport } from '../transport/DuplexTransport.js';
@@ -8,11 +9,38 @@ import { createSessionConnectionHandler } from '../transport/SessionConnectionHa
 import { renderDocument } from './DocumentRenderer.js';
 
 /**
+ * Retention periods for Sessions without an active browser connection.
+ */
+export interface SessionRetentionOptions {
+  /**
+   * Maximum time between document creation and the first WebSocket connection.
+   *
+   * @defaultValue `30_000`
+   */
+  readonly initialConnectionMs?: number;
+
+  /**
+   * Maximum time a Session remains alive after its active connection closes.
+   *
+   * @defaultValue `30_000`
+   */
+  readonly disconnectedMs?: number;
+}
+
+/**
  * Configuration for creating a document handler.
  */
 export interface DocumentHandlerOptions {
   /** The application component that renders the complete HTML document. */
   readonly App: ComponentType;
+
+  /**
+   * Retention periods for Sessions without an active browser connection.
+   *
+   * Both periods default to 30 seconds. Set either value to `0` to expire
+   * Sessions immediately when the corresponding period starts.
+   */
+  readonly sessionRetention?: SessionRetentionOptions;
 
   /**
    * Called when document rendering, connection handling, or Session cleanup fails.
@@ -57,20 +85,35 @@ export interface DocumentHandler {
 }
 
 /**
+ * Validates an optional retention duration.
+ *
+ * @param name The option name used in validation errors.
+ * @param value The configured duration.
+ */
+const validateRetentionDuration = (name: string, value: number | undefined): void => {
+  if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+    throw new RangeError(`Session retention option "${name}" must be a finite non-negative number.`);
+  }
+};
+
+/**
  * Creates a Web Standard document and Session connection handler.
  *
  * The handler owns one long-lived Effect ManagedRuntime. HTTP requests and
  * transport connections use the same SessionManager and application scope.
  *
- * Sessions created by incoming requests remain alive independently of those
- * requests and their transport connections until explicitly closed or the
- * handler is disposed.
+ * Sessions are retained for a configurable period before their first
+ * connection and after a connection is lost. A reconnect within that
+ * period reuses the same Session and server-side React tree.
  *
- * @param options The application component and optional error callback.
+ * @param options The application component and optional runtime settings.
  * @returns A document and connection handler with an explicit disposal lifecycle.
  */
 export const createDocumentHandler = (options: DocumentHandlerOptions): DocumentHandler => {
-  const runtime = ManagedRuntime.make(SessionManager.layer);
+  validateRetentionDuration('initialConnectionMs', options.sessionRetention?.initialConnectionMs);
+  validateRetentionDuration('disconnectedMs', options.sessionRetention?.disconnectedMs);
+
+  const runtime = ManagedRuntime.make(SessionManager.layerWithFactory(SessionFactory.layer, options.sessionRetention));
 
   const reportError = (error: unknown): void => {
     try {
@@ -85,6 +128,18 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
       Effect.gen(function* () {
         const manager = yield* SessionManager;
         return yield* manager.get(id);
+      }),
+
+    onConnect: (id, token) =>
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        return yield* manager.connect(id, token);
+      }),
+
+    onDisconnect: (id, token) =>
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        yield* manager.disconnect(id, token);
       }),
 
     onError: reportError,

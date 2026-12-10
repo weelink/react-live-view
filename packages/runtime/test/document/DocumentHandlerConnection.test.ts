@@ -1,5 +1,5 @@
 import { act, createElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDocumentHandler } from '../../src/document/DocumentHandler.js';
 import { decodeProtocolMessageJson } from '../../src/protocol/ProtocolCodec.js';
 import type { DuplexTransport } from '../../src/transport/DuplexTransport.js';
@@ -154,7 +154,9 @@ describe('DocumentHandler connection lifecycle', () => {
         })
       );
 
-      expect(transport.sent).toHaveLength(2);
+      await vi.waitFor(() => {
+        expect(transport.sent).toHaveLength(2);
+      });
 
       const requestedSnapshot = decodeProtocolMessageJson(transport.sent[1]);
 
@@ -183,7 +185,15 @@ describe('DocumentHandler connection lifecycle', () => {
       await handler.connect('unknown-session-id', transport);
 
       expect(transport.isClosed()).toBe(true);
-      expect(transport.sent).toHaveLength(0);
+      expect(transport.sent).toHaveLength(1);
+
+      expect(decodeProtocolMessageJson(transport.sent[0]!)).toEqual({
+        ok: true,
+        value: {
+          protocolVersion: 1,
+          type: 'session-expired',
+        },
+      });
     } finally {
       await handler.dispose();
     }

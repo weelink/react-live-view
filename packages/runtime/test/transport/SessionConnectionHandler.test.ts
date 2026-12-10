@@ -304,6 +304,11 @@ describe('SessionConnectionHandler', () => {
     await Effect.runPromise(handler.connect(sessionId, transport));
 
     expect(transport.isClosed()).toBe(true);
+    expect(transport.sent).toHaveLength(1);
+    expect(JSON.parse(transport.sent[0]!)).toEqual({
+      protocolVersion: 1,
+      type: 'session-expired',
+    });
     expect(onError).not.toHaveBeenCalled();
   });
 

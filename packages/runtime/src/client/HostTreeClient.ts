@@ -105,6 +105,7 @@ export class HostTreeClient {
       | HostTreeCommitMessage
       | { readonly type: 'client-event' }
       | { readonly type: 'request-host-tree-snapshot' }
+      | { readonly type: 'session-expired' }
   ): HostTreeClientResult {
     switch (message.type) {
       case 'host-tree-snapshot': {
@@ -170,7 +171,7 @@ export class HostTreeClient {
  * Converts a store result to the public client result.
  *
  * @param result The result returned by the store.
- * @returns The corresponding client result.
+ * @returns The corresponding public client result.
  */
 const toClientResult = (result: HostTreeApplyResult): HostTreeClientResult => {
   switch (result.status) {

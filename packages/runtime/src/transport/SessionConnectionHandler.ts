@@ -1,5 +1,5 @@
 import { Effect, Option, Queue } from 'effect';
-
+import { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 import { decodeProtocolMessageJson, encodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
 import type { Session } from '../session/Session.js';
 import type { SessionConnection, SessionConnectionLease } from '../session/SessionConnection.js';
@@ -31,13 +31,27 @@ export interface SessionConnectionHandlerOptions<R = never> {
   /**
    * Retrieves an active Session.
    *
-   * The lookup is expressed as an Effect so it can participate in the
-   * application's Effect runtime without introducing a Promise boundary.
-   *
    * @param sessionId The identifier of the Session.
    * @returns An Effect containing the Session when it exists.
    */
   readonly getSession: (sessionId: SessionId) => Effect.Effect<Option.Option<Session>, never, R>;
+
+  /**
+   * Atomically registers a connection attempt with the Session manager.
+   *
+   * @param sessionId The identifier of the Session.
+   * @param token The identity token for this connection attempt.
+   * @returns Whether the Session is still active and accepted the connection.
+   */
+  readonly onConnect?: (sessionId: SessionId, token: object) => Effect.Effect<boolean, never, R>;
+
+  /**
+   * Marks the connection as disconnected if its token is still current.
+   *
+   * @param sessionId The identifier of the Session.
+   * @param token The identity token for this connection.
+   */
+  readonly onDisconnect?: (sessionId: SessionId, token: object) => Effect.Effect<void, never, R>;
 
   /** Reports unexpected connection or transport errors. */
   readonly onError?: (error: unknown) => void;
@@ -54,7 +68,8 @@ export interface SessionConnectionHandler<R = never> {
    * been started. The Fiber is attached to the Session scope and is
    * interrupted automatically when that scope closes.
    *
-   * Unknown Session identifiers cause the transport to be closed.
+   * Unknown or expired Session identifiers receive a terminal
+   * `session-expired` protocol message before the transport is closed.
    *
    * @param sessionId The identifier of the target Session.
    * @param transport The bidirectional transport.
@@ -69,7 +84,7 @@ export interface SessionConnectionHandler<R = never> {
  * Incoming transport callbacks only enqueue events. A single Effect Fiber
  * consumes those events in order and dispatches them to the Session.
  *
- * @param options The Session lookup and optional error reporter.
+ * @param options The Session lookup, lifecycle callbacks, and error reporter.
  * @returns A handler that attaches transports to Sessions.
  */
 export const createSessionConnectionHandler = <R>(
@@ -83,16 +98,45 @@ export const createSessionConnectionHandler = <R>(
     }
   };
 
+  const sendSessionExpired = (transport: DuplexTransport): void => {
+    const encoded = encodeProtocolMessageJson({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'session-expired',
+    });
+
+    if (encoded.ok) {
+      try {
+        transport.send(encoded.value);
+      } catch (error) {
+        reportError(error);
+      }
+    } else {
+      reportError(encoded.error);
+    }
+
+    closeTransport(transport, reportError);
+  };
+
   const connect = (sessionId: SessionId, transport: DuplexTransport) =>
     Effect.gen(function* () {
       const sessionOption = yield* options.getSession(sessionId);
 
       if (Option.isNone(sessionOption)) {
-        closeTransport(transport, reportError);
+        sendSessionExpired(transport);
         return;
       }
 
       const session = sessionOption.value;
+      const connectionToken = {};
+
+      if (options.onConnect !== undefined) {
+        const accepted = yield* options.onConnect(sessionId, connectionToken);
+
+        if (!accepted) {
+          sendSessionExpired(transport);
+          return;
+        }
+      }
 
       const connectionProgram = Effect.scoped(
         Effect.gen(function* () {
@@ -108,6 +152,7 @@ export const createSessionConnectionHandler = <R>(
               return;
             }
 
+            console.log('Connection event:', event.type);
             Queue.offerUnsafe(queue, event);
           };
 
@@ -166,7 +211,7 @@ export const createSessionConnectionHandler = <R>(
           });
 
           yield* Effect.addFinalizer(() =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               closeTransport(transport, reportError);
               closed = true;
 
@@ -180,6 +225,10 @@ export const createSessionConnectionHandler = <R>(
 
               if (lease !== undefined) {
                 session.detachConnection(lease);
+              }
+
+              if (options.onDisconnect !== undefined) {
+                yield* options.onDisconnect(sessionId, connectionToken);
               }
             })
           );
@@ -217,7 +266,7 @@ export const createSessionConnectionHandler = <R>(
             }
 
             const decoded = decodeProtocolMessageJson(event.data);
-
+            console.log('Decoded connection message:', decoded);
             if (!decoded.ok) {
               reportError(decoded.error);
               closeTransport(transport, reportError);

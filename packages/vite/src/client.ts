@@ -29,7 +29,7 @@ export interface BrowserSession {
   /** The browser-side Host Tree store. */
   readonly store: HostTreeStore;
 
-  /** Closes the WebSocket and unmounts the React root. */
+  /** Closes the active WebSocket, stops reconnecting, and unmounts the React root. */
   readonly close: () => void;
 }
 
@@ -183,11 +183,11 @@ const waitForOpen = (socket: WebSocket): Promise<void> =>
   });
 
 /**
- * Opens a WebSocket, retrying failures that occur before the connection opens.
+ * Opens a WebSocket, retrying failures that occur before the first connection opens.
  *
  * @param url The absolute WebSocket URL.
  * @returns The successfully opened WebSocket.
- * @throws If all connection attempts fail.
+ * @throws If all initial connection attempts fail.
  */
 const openWebSocketWithRetry = async (url: string): Promise<WebSocket> => {
   for (let attempt = 0; ; attempt += 1) {
@@ -236,12 +236,21 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
   const webSocketPath = options.webSocketPath ?? '/__rlv/ws';
   const webSocketUrl = createWebSocketUrl(webSocketPath, bootstrap.sessionId);
-  const socket = await openWebSocketWithRetry(webSocketUrl);
+  const initialSocket = await openWebSocketWithRetry(webSocketUrl);
+
+  let activeSocket: WebSocket | undefined;
+  let connectionReady = false;
+  let closed = false;
+  let retryAttempt = 0;
+  let cancelRetryDelay: (() => void) | undefined;
+  let connectingSocket: WebSocket | undefined;
 
   const transport = {
     send: (message: Parameters<typeof encodeProtocolMessageJson>[0]) => {
-      if (socket.readyState !== WebSocket.OPEN) {
-        throw new Error('The Live View WebSocket is not open.');
+      const socket = activeSocket;
+
+      if (!connectionReady || socket === undefined || socket.readyState !== WebSocket.OPEN) {
+        throw new Error('The Live View WebSocket is not ready to send messages.');
       }
 
       const encoded = encodeProtocolMessageJson(message);
@@ -260,35 +269,172 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
     onError: reportError,
   });
 
-  let closed = false;
+  /**
+   * Installs handlers for a WebSocket and resolves with its readiness state
+   * when that connection closes.
+   *
+   * @param socket The opened WebSocket.
+   * @param isReconnect Whether this is a replacement connection.
+   * @returns Whether the connection had received a valid snapshot before closing.
+   */
+  const attachSocket = (socket: WebSocket, isReconnect: boolean): Promise<boolean> => {
+    activeSocket = socket;
+    connectionReady = !isReconnect;
 
-  socket.onerror = () => {
-    reportError(new Error('The Live View WebSocket encountered an error.'));
+    const closedPromise = new Promise<boolean>((resolve) => {
+      socket.onclose = (event) => {
+        const wasReady = connectionReady;
+
+        if (activeSocket === socket) {
+          activeSocket = undefined;
+          connectionReady = false;
+        }
+
+        const details = `code: ${event.code}, reason: "${event.reason}", clean: ${event.wasClean}`;
+
+        if (closed) {
+          browserInfo(`WebSocket closed (${details}).`);
+        } else {
+          browserWarn(`WebSocket disconnected (${details}). Reconnecting.`);
+        }
+
+        resolve(wasReady);
+      };
+
+      if (socket.readyState === WebSocket.CLOSED) {
+        const wasReady = connectionReady;
+
+        if (activeSocket === socket) {
+          activeSocket = undefined;
+          connectionReady = false;
+        }
+
+        resolve(wasReady);
+      }
+    });
+
+    socket.onerror = () => {
+      if (!closed) {
+        reportError(new Error('The Live View WebSocket encountered an error.'));
+      }
+    };
+
+    socket.onmessage = (event: MessageEvent<unknown>) => {
+      if (typeof event.data !== 'string') {
+        reportError(new Error('The Live View WebSocket received a non-text message.'));
+        return;
+      }
+
+      let messageType: unknown;
+
+      try {
+        const parsed: unknown = JSON.parse(event.data);
+
+        if (parsed !== null && typeof parsed === 'object') {
+          messageType = (parsed as Record<string, unknown>).type;
+        }
+      } catch {
+        // HostTreeClient reports malformed protocol messages.
+      }
+
+      const result = client.receiveJson(event.data);
+
+      if (
+        messageType === 'host-tree-snapshot' &&
+        (result.status === 'applied' || result.status === 'ignored') &&
+        activeSocket === socket
+      ) {
+        connectionReady = true;
+        retryAttempt = 0;
+
+        if (isReconnect) {
+          browserInfo('WebSocket connection restored.');
+        }
+      }
+    };
+
+    return closedPromise;
   };
 
-  socket.onclose = (event) => {
-    if (closed) {
-      return;
+  /**
+   * Waits for a retry delay that can be cancelled when the browser Session closes.
+   *
+   * @param delay The delay in milliseconds.
+   */
+  const waitForRetryDelay = (delay: number): Promise<void> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        cancelRetryDelay = undefined;
+        resolve();
+      }, delay);
+
+      cancelRetryDelay = () => {
+        clearTimeout(timer);
+        cancelRetryDelay = undefined;
+        resolve();
+      };
+    });
+
+  /**
+   * Supervises the active WebSocket and reconnects until the browser Session closes.
+   *
+   * @param initialClose The close signal for the initial WebSocket.
+   */
+  const superviseConnection = async (initialClose: Promise<boolean>): Promise<void> => {
+    let closeSignal = initialClose;
+
+    while (!closed) {
+      const wasReady = await closeSignal;
+
+      if (closed) {
+        return;
+      }
+
+      retryAttempt = wasReady ? 0 : retryAttempt + 1;
+
+      while (!closed) {
+        const delay = RETRY_DELAYS[Math.min(retryAttempt, RETRY_DELAYS.length - 1)]!;
+
+        await waitForRetryDelay(delay);
+
+        if (closed) {
+          return;
+        }
+
+        let socket: WebSocket | undefined;
+
+        try {
+          socket = new WebSocket(webSocketUrl);
+          connectingSocket = socket;
+          await waitForOpen(socket);
+
+          if (closed) {
+            socket.close();
+            connectingSocket = undefined;
+            return;
+          }
+
+          connectingSocket = undefined;
+          closeSignal = attachSocket(socket, true);
+          browserInfo('WebSocket reconnected; waiting for the current Host Tree snapshot.');
+          break;
+        } catch (cause) {
+          if (connectingSocket === socket) {
+            connectingSocket = undefined;
+          }
+          socket?.close();
+          retryAttempt += 1;
+
+          const error =
+            cause instanceof Error ? cause : new Error('The Live View WebSocket could not be reconnected.', { cause });
+
+          browserWarn(`WebSocket reconnection failed: ${error.message}`);
+        }
+      }
     }
-
-    const details = `code: ${event.code}, reason: "${event.reason}", clean: ${event.wasClean}`;
-
-    if (event.code === 1000 || event.code === 1001) {
-      browserInfo(`WebSocket closed normally (${details}).`);
-      return;
-    }
-
-    reportError(new Error(`The Live View WebSocket closed unexpectedly (${details}).`));
   };
 
-  socket.onmessage = (event: MessageEvent<unknown>) => {
-    if (typeof event.data !== 'string') {
-      reportError(new Error('The Live View WebSocket received a non-text message.'));
-      return;
-    }
-
-    client.receiveJson(event.data);
-  };
+  const initialClose = attachSocket(initialSocket, false);
 
   let root: Root;
 
@@ -303,9 +449,13 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
       })
     );
   } catch (cause) {
-    socket.close();
+    closed = true;
+    activeSocket = undefined;
+    initialSocket.close();
     throw cause;
   }
+
+  void superviseConnection(initialClose).catch(reportError);
 
   return {
     store,
@@ -317,8 +467,19 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
       browserInfo('Browser session closed.');
       closed = true;
+      connectionReady = false;
+      cancelRetryDelay?.();
+
+      const socket = activeSocket;
+      activeSocket = undefined;
+
       root.unmount();
-      socket.close();
+
+      const pendingSocket = connectingSocket;
+      connectingSocket = undefined;
+      pendingSocket?.close();
+
+      socket?.close();
     },
   };
 };
