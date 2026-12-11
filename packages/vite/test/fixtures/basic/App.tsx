@@ -1,5 +1,6 @@
 // biome-ignore lint/correctness/noUnusedImports: TODO
 import React, { useState } from 'react';
+import { countLabel } from './label';
 
 /**
  * Minimal full-document application used by the Vite integration tests.
@@ -19,7 +20,7 @@ const App = () => {
             setCount((current) => current + 1);
           }}
         >
-          Count: {count}
+          {countLabel}: {count}
         </button>
       </body>
     </html>
