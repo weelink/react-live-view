@@ -111,75 +111,89 @@ export class SessionManager extends Context.Service<
         const disconnectedMs = retention.disconnectedMs ?? 30_000;
 
         const close = (id: SessionId) =>
-          Effect.gen(function* () {
-            const managed = yield* Ref.modify(sessions, (current) => {
-              const managed = current.get(id);
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const managed = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
 
-              if (managed === undefined) {
-                return [undefined, current] as const;
-              }
+                if (managed === undefined) {
+                  return [undefined, current] as const;
+                }
 
-              const next = new Map(current);
-              next.delete(id);
-              return [managed, next] as const;
-            });
-
-            if (managed !== undefined) {
-              if (managed.expiryFiber !== undefined) {
-                yield* Fiber.interrupt(managed.expiryFiber);
-              }
-
-              yield* Scope.close(managed.scope, Exit.void);
-            }
-          });
-
-        const expire = (id: SessionId, generation: number) =>
-          Effect.gen(function* () {
-            const managed = yield* Ref.modify(sessions, (current) => {
-              const managed = current.get(id);
-
-              if (managed === undefined || managed.generation !== generation || managed.connectionToken !== undefined) {
-                return [undefined, current] as const;
-              }
-
-              const next = new Map(current);
-              next.delete(id);
-              return [managed, next] as const;
-            });
-
-            if (managed !== undefined) {
-              yield* Scope.close(managed.scope, Exit.void);
-            }
-          });
-
-        const scheduleExpiry = (id: SessionId, generation: number, delayMs: number) =>
-          Effect.gen(function* () {
-            const fiber = yield* Effect.forkIn(
-              Effect.sleep(`${delayMs} millis`).pipe(Effect.andThen(expire(id, generation))),
-              applicationScope,
-              { startImmediately: false }
-            );
-
-            const registered = yield* Ref.modify(sessions, (current) => {
-              const managed = current.get(id);
-
-              if (managed === undefined || managed.generation !== generation || managed.connectionToken !== undefined) {
-                return [false, current] as const;
-              }
-
-              const next = new Map(current);
-              next.set(id, {
-                ...managed,
-                expiryFiber: fiber,
+                const next = new Map(current);
+                next.delete(id);
+                return [managed, next] as const;
               });
 
-              return [true, next] as const;
-            });
+              if (managed !== undefined) {
+                if (managed.expiryFiber !== undefined) {
+                  yield* Fiber.interrupt(managed.expiryFiber);
+                }
 
-            if (!registered) {
-              yield* Fiber.interrupt(fiber);
-            }
-          });
+                yield* Scope.close(managed.scope, Exit.void);
+              }
+            })
+          );
+
+        const expire = (id: SessionId, generation: number) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const managed = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (
+                  managed === undefined ||
+                  managed.generation !== generation ||
+                  managed.connectionToken !== undefined
+                ) {
+                  return [undefined, current] as const;
+                }
+
+                const next = new Map(current);
+                next.delete(id);
+                return [managed, next] as const;
+              });
+
+              if (managed !== undefined) {
+                yield* Scope.close(managed.scope, Exit.void);
+              }
+            })
+          );
+
+        const scheduleExpiry = (id: SessionId, generation: number, delayMs: number) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const fiber = yield* Effect.forkIn(
+                Effect.sleep(`${delayMs} millis`).pipe(Effect.andThen(expire(id, generation))),
+                applicationScope,
+                { startImmediately: false }
+              );
+
+              const registered = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (
+                  managed === undefined ||
+                  managed.generation !== generation ||
+                  managed.connectionToken !== undefined
+                ) {
+                  return [false, current] as const;
+                }
+
+                const next = new Map(current);
+                next.set(id, {
+                  ...managed,
+                  expiryFiber: fiber,
+                });
+
+                return [true, next] as const;
+              });
+
+              if (!registered) {
+                yield* Fiber.interrupt(fiber);
+              }
+            })
+          );
 
         const create = () =>
           Effect.gen(function* () {
@@ -203,25 +217,29 @@ export class SessionManager extends Context.Service<
               Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
             );
 
-            const registered = yield* Ref.modify(sessions, (current) => {
-              if (sessionScope.state._tag === 'Closed') {
-                return [false, current] as const;
-              }
+            yield* Effect.uninterruptible(
+              Effect.gen(function* () {
+                const registered = yield* Ref.modify(sessions, (current) => {
+                  if (sessionScope.state._tag === 'Closed') {
+                    return [false, current] as const;
+                  }
 
-              const next = new Map(current);
-              next.set(id, {
-                session,
-                scope: sessionScope,
-                generation: 0,
-              });
-              return [true, next] as const;
-            });
+                  const next = new Map(current);
+                  next.set(id, {
+                    session,
+                    scope: sessionScope,
+                    generation: 0,
+                  });
+                  return [true, next] as const;
+                });
 
-            if (!registered) {
-              return yield* Effect.fail(new Error('The application scope closed during session initialization.'));
-            }
+                if (!registered) {
+                  return yield* Effect.fail(new Error('The application scope closed during session initialization.'));
+                }
 
-            yield* scheduleExpiry(id, 0, initialConnectionMs);
+                yield* scheduleExpiry(id, 0, initialConnectionMs);
+              })
+            );
 
             return id;
           });
@@ -234,62 +252,69 @@ export class SessionManager extends Context.Service<
           });
 
         const connect = (id: SessionId, token: object) =>
-          Effect.gen(function* () {
-            const expiryFiber = yield* Ref.modify(sessions, (current) => {
-              const managed = current.get(id);
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const managed = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (managed === undefined) {
+                  return [undefined, current] as const;
+                }
+
+                const next = new Map(current);
+                next.set(id, {
+                  session: managed.session,
+                  scope: managed.scope,
+                  generation: managed.generation + 1,
+                  connectionToken: token,
+                });
+
+                return [managed, next] as const;
+              });
 
               if (managed === undefined) {
-                return [undefined, current] as const;
+                return false;
               }
 
-              const next = new Map(current);
-              next.set(id, {
-                session: managed.session,
-                scope: managed.scope,
-                generation: managed.generation + 1,
-                connectionToken: token,
-              });
+              if (managed.expiryFiber !== undefined) {
+                yield* Fiber.interrupt(managed.expiryFiber);
+              }
 
-              return [managed.expiryFiber, next] as const;
-            });
-
-            if (expiryFiber === undefined) {
-              return yield* Effect.map(Ref.get(sessions), (current) => current.has(id));
-            }
-
-            yield* Fiber.interrupt(expiryFiber);
-            return true;
-          });
+              return true;
+            })
+          );
 
         const disconnect = (id: SessionId, token: object) =>
-          Effect.gen(function* () {
-            const disconnected = yield* Ref.modify(sessions, (current) => {
-              const managed = current.get(id);
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const disconnected = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
 
-              if (managed === undefined || managed.connectionToken !== token) {
-                return [undefined, current] as const;
-              }
+                if (managed === undefined || managed.connectionToken !== token) {
+                  return [undefined, current] as const;
+                }
 
-              const next = new Map(current);
-              const generation = managed.generation + 1;
+                const next = new Map(current);
+                const generation = managed.generation + 1;
 
-              next.set(id, {
-                session: managed.session,
-                scope: managed.scope,
-                generation,
+                next.set(id, {
+                  session: managed.session,
+                  scope: managed.scope,
+                  generation,
+                });
+
+                return [{ generation, expiryFiber: managed.expiryFiber }, next] as const;
               });
 
-              return [{ generation, expiryFiber: managed.expiryFiber }, next] as const;
-            });
+              if (disconnected !== undefined) {
+                if (disconnected.expiryFiber !== undefined) {
+                  yield* Fiber.interrupt(disconnected.expiryFiber);
+                }
 
-            if (disconnected !== undefined) {
-              if (disconnected.expiryFiber !== undefined) {
-                yield* Fiber.interrupt(disconnected.expiryFiber);
+                yield* scheduleExpiry(id, disconnected.generation, disconnectedMs);
               }
-
-              yield* scheduleExpiry(id, disconnected.generation, disconnectedMs);
-            }
-          });
+            })
+          );
 
         return SessionManager.of({ create, get, connect, disconnect, close });
       })
