@@ -252,6 +252,57 @@ describe('startBrowserSession', () => {
     expect(secondSocket?.readyState).toBe(MockWebSocket.CLOSED);
   });
 
+  it('stops reconnecting when the server reports that the Session has expired', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', MockWebSocket);
+
+    installDocument();
+
+    const starting = startBrowserSession();
+    const firstSocket = MockWebSocket.instances[0];
+
+    const session = await act(async () => {
+      firstSocket?.open();
+      return starting;
+    });
+
+    firstSocket?.close(1006, 'Connection lost');
+
+    await vi.advanceTimersByTimeAsync(250);
+
+    const secondSocket = MockWebSocket.instances[1];
+
+    expect(secondSocket).toBeDefined();
+
+    secondSocket?.open();
+
+    await vi.waitFor(() => {
+      expect(secondSocket?.onmessage).not.toBeNull();
+    });
+
+    await act(async () => {
+      secondSocket?.receive(
+        JSON.stringify({
+          protocolVersion: 1,
+          type: 'session-expired',
+        })
+      );
+    });
+
+    expect(secondSocket?.readyState).toBe(MockWebSocket.CLOSED);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(MockWebSocket.instances).toHaveLength(2);
+
+    // Closing an already terminated session is safe.
+    act(() => {
+      session.close();
+    });
+
+    expect(MockWebSocket.instances).toHaveLength(2);
+  });
+
   it('stops reconnecting when the browser session is closed during a retry delay', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('WebSocket', MockWebSocket);

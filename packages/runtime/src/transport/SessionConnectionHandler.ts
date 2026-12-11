@@ -152,7 +152,6 @@ export const createSessionConnectionHandler = <R>(
               return;
             }
 
-            console.log('Connection event:', event.type);
             Queue.offerUnsafe(queue, event);
           };
 
@@ -266,7 +265,6 @@ export const createSessionConnectionHandler = <R>(
             }
 
             const decoded = decodeProtocolMessageJson(event.data);
-            console.log('Decoded connection message:', decoded);
             if (!decoded.ok) {
               reportError(decoded.error);
               closeTransport(transport, reportError);

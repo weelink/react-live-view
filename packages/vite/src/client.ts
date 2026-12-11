@@ -244,6 +244,27 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
   let retryAttempt = 0;
   let cancelRetryDelay: (() => void) | undefined;
   let connectingSocket: WebSocket | undefined;
+  let root: Root | undefined;
+
+  const terminate = (): void => {
+    if (closed) {
+      return;
+    }
+
+    closed = true;
+    connectionReady = false;
+    cancelRetryDelay?.();
+
+    const socket = activeSocket;
+    activeSocket = undefined;
+
+    const pendingSocket = connectingSocket;
+    connectingSocket = undefined;
+
+    root?.unmount();
+    pendingSocket?.close();
+    socket?.close();
+  };
 
   const transport = {
     send: (message: Parameters<typeof encodeProtocolMessageJson>[0]) => {
@@ -338,6 +359,12 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
       }
 
       const result = client.receiveJson(event.data);
+
+      if (messageType === 'session-expired' && result.status !== 'invalid') {
+        browserWarn('The server-side Session has expired. Closing the browser session.');
+        terminate();
+        return;
+      }
 
       if (
         messageType === 'host-tree-snapshot' &&
@@ -436,8 +463,6 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
   const initialClose = attachSocket(initialSocket, false);
 
-  let root: Root;
-
   try {
     root = hydrateRoot(
       document,
@@ -449,9 +474,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
       })
     );
   } catch (cause) {
-    closed = true;
-    activeSocket = undefined;
-    initialSocket.close();
+    terminate();
     throw cause;
   }
 
@@ -459,27 +482,6 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
   return {
     store,
-
-    close: () => {
-      if (closed) {
-        return;
-      }
-
-      browserInfo('Browser session closed.');
-      closed = true;
-      connectionReady = false;
-      cancelRetryDelay?.();
-
-      const socket = activeSocket;
-      activeSocket = undefined;
-
-      root.unmount();
-
-      const pendingSocket = connectingSocket;
-      connectingSocket = undefined;
-      pendingSocket?.close();
-
-      socket?.close();
-    },
+    close: terminate,
   };
 };
