@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Option, Ref, Scope } from 'effect';
+import { Context, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from 'effect';
 
 import type { Session } from './Session.js';
 import { SessionFactory } from './SessionFactory.js';
@@ -10,6 +10,7 @@ interface ManagedSession {
   readonly scope: Scope.Closeable;
   readonly generation: number;
   readonly connectionToken?: object;
+  readonly expiryFiber?: Fiber.Fiber<void, never>;
 }
 
 interface SessionRetention {
@@ -124,6 +125,10 @@ export class SessionManager extends Context.Service<
             });
 
             if (managed !== undefined) {
+              if (managed.expiryFiber !== undefined) {
+                yield* Fiber.interrupt(managed.expiryFiber);
+              }
+
               yield* Scope.close(managed.scope, Exit.void);
             }
           });
@@ -148,11 +153,33 @@ export class SessionManager extends Context.Service<
           });
 
         const scheduleExpiry = (id: SessionId, generation: number, delayMs: number) =>
-          Effect.forkIn(
-            Effect.sleep(`${delayMs} millis`).pipe(Effect.andThen(expire(id, generation))),
-            applicationScope,
-            { startImmediately: true }
-          );
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkIn(
+              Effect.sleep(`${delayMs} millis`).pipe(Effect.andThen(expire(id, generation))),
+              applicationScope,
+              { startImmediately: false }
+            );
+
+            const registered = yield* Ref.modify(sessions, (current) => {
+              const managed = current.get(id);
+
+              if (managed === undefined || managed.generation !== generation || managed.connectionToken !== undefined) {
+                return [false, current] as const;
+              }
+
+              const next = new Map(current);
+              next.set(id, {
+                ...managed,
+                expiryFiber: fiber,
+              });
+
+              return [true, next] as const;
+            });
+
+            if (!registered) {
+              yield* Fiber.interrupt(fiber);
+            }
+          });
 
         const create = () =>
           Effect.gen(function* () {
@@ -207,21 +234,31 @@ export class SessionManager extends Context.Service<
           });
 
         const connect = (id: SessionId, token: object) =>
-          Ref.modify(sessions, (current) => {
-            const managed = current.get(id);
+          Effect.gen(function* () {
+            const expiryFiber = yield* Ref.modify(sessions, (current) => {
+              const managed = current.get(id);
 
-            if (managed === undefined) {
-              return [false, current] as const;
-            }
+              if (managed === undefined) {
+                return [undefined, current] as const;
+              }
 
-            const next = new Map(current);
-            next.set(id, {
-              ...managed,
-              generation: managed.generation + 1,
-              connectionToken: token,
+              const next = new Map(current);
+              next.set(id, {
+                session: managed.session,
+                scope: managed.scope,
+                generation: managed.generation + 1,
+                connectionToken: token,
+              });
+
+              return [managed.expiryFiber, next] as const;
             });
 
-            return [true, next] as const;
+            if (expiryFiber === undefined) {
+              return yield* Effect.map(Ref.get(sessions), (current) => current.has(id));
+            }
+
+            yield* Fiber.interrupt(expiryFiber);
+            return true;
           });
 
         const disconnect = (id: SessionId, token: object) =>
@@ -242,10 +279,14 @@ export class SessionManager extends Context.Service<
                 generation,
               });
 
-              return [{ generation }, next] as const;
+              return [{ generation, expiryFiber: managed.expiryFiber }, next] as const;
             });
 
             if (disconnected !== undefined) {
+              if (disconnected.expiryFiber !== undefined) {
+                yield* Fiber.interrupt(disconnected.expiryFiber);
+              }
+
               yield* scheduleExpiry(id, disconnected.generation, disconnectedMs);
             }
           });
