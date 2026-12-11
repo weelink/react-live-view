@@ -19,7 +19,7 @@ The project is inspired by Phoenix LiveView and aims to bring the React componen
 
 - Node.js compatible with your chosen Vite version.
 - React 19.3 or later within the React 19 release line.
-- Vite 6 or 7.
+- Vite 8.
 - pnpm, npm or another compatible package manager.
 
 ## Installation

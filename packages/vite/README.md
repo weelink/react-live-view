@@ -10,7 +10,7 @@ Use ordinary React function components and hooks. Components execute on the serv
 
 - Node.js compatible with your chosen Vite version.
 - React 19.3 or later within the React 19 release line.
-- Vite 6, 7 or 8.
+- Vite 8.
 
 ## Installation
 
