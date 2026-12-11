@@ -43,7 +43,8 @@ export interface DocumentHandlerOptions {
   readonly sessionRetention?: SessionRetentionOptions;
 
   /**
-   * Called when document rendering, connection handling, or Session cleanup fails.
+   * Called when document rendering, React rendering, event handling,
+   * transport delivery, connection handling, or Session cleanup fails.
    *
    * The original error is not exposed in the HTTP response.
    */
@@ -113,8 +114,6 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
   validateRetentionDuration('initialConnectionMs', options.sessionRetention?.initialConnectionMs);
   validateRetentionDuration('disconnectedMs', options.sessionRetention?.disconnectedMs);
 
-  const runtime = ManagedRuntime.make(SessionManager.layerWithFactory(SessionFactory.layer, options.sessionRetention));
-
   const reportError = (error: unknown): void => {
     try {
       options.onError?.(error);
@@ -122,6 +121,13 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
       // Error reporting must not prevent runtime cleanup.
     }
   };
+
+  const runtime = ManagedRuntime.make(
+    SessionManager.layerWithFactory(
+      SessionFactory.layerWithErrorReporter((_message, error) => reportError(error)),
+      options.sessionRetention
+    )
+  );
 
   const connectionHandler = createSessionConnectionHandler({
     getSession: (id: SessionId) =>
