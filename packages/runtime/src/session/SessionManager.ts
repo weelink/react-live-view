@@ -196,53 +196,52 @@ export class SessionManager extends Context.Service<
           );
 
         const create = () =>
-          Effect.gen(function* () {
-            const id = makeSessionId();
-            const sessionScope = yield* Scope.fork(applicationScope);
+          Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+              const id = makeSessionId();
+              const sessionScope = yield* Scope.fork(applicationScope);
 
-            yield* Scope.addFinalizer(
-              sessionScope,
-              Ref.update(sessions, (current) => {
-                if (!current.has(id)) {
-                  return current;
-                }
-
-                const next = new Map(current);
-                next.delete(id);
-                return next;
-              })
-            );
-
-            const session = yield* Effect.onExit(Scope.provide(sessionScope)(factory.make(id)), (exit) =>
-              Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
-            );
-
-            yield* Effect.uninterruptible(
-              Effect.gen(function* () {
-                const registered = yield* Ref.modify(sessions, (current) => {
-                  if (sessionScope.state._tag === 'Closed') {
-                    return [false, current] as const;
+              yield* Scope.addFinalizer(
+                sessionScope,
+                Ref.update(sessions, (current) => {
+                  if (!current.has(id)) {
+                    return current;
                   }
 
                   const next = new Map(current);
-                  next.set(id, {
-                    session,
-                    scope: sessionScope,
-                    generation: 0,
-                  });
-                  return [true, next] as const;
-                });
+                  next.delete(id);
+                  return next;
+                })
+              );
 
-                if (!registered) {
-                  return yield* Effect.fail(new Error('The application scope closed during session initialization.'));
+              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id))), (exit) =>
+                Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
+              );
+
+              const registered = yield* Ref.modify(sessions, (current) => {
+                if (sessionScope.state._tag === 'Closed') {
+                  return [false, current] as const;
                 }
 
-                yield* scheduleExpiry(id, 0, initialConnectionMs);
-              })
-            );
+                const next = new Map(current);
+                next.set(id, {
+                  session,
+                  scope: sessionScope,
+                  generation: 0,
+                });
 
-            return id;
-          });
+                return [true, next] as const;
+              });
+
+              if (!registered) {
+                return yield* Effect.fail(new Error('The application scope closed during session initialization.'));
+              }
+
+              yield* scheduleExpiry(id, 0, initialConnectionMs);
+
+              return id;
+            })
+          );
 
         const get = (id: SessionId) =>
           Effect.map(Ref.get(sessions), (current) => {
