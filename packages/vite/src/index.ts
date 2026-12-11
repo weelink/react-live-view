@@ -4,8 +4,9 @@ import type { Duplex } from 'node:stream';
 import { TLSSocket } from 'node:tls';
 import { createDocumentHandler, type DocumentHandler } from '@react-live-view/runtime';
 import type { ComponentType } from 'react';
-import type { HtmlTagDescriptor, Plugin, ViteDevServer } from 'vite';
+import { type HtmlTagDescriptor, isRunnableDevEnvironment, type Plugin, type ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
+import { initializeReactRefresh, performReactRefresh, transformReactRefreshModule } from './ReactRefresh.js';
 import { serverError, serverInfo, serverLifecycle, serverWarn } from './ServerLogger.js';
 import { createWebSocketTransport } from './WebSocketTransport.js';
 
@@ -90,8 +91,16 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
   };
 
   const loadDocumentHandler = async (server: ViteDevServer): Promise<DocumentHandler> => {
+    initializeReactRefresh();
+
+    const environment = server.environments.ssr;
+
+    if (!isRunnableDevEnvironment(environment)) {
+      throw new Error('The React Live View Vite plugin requires a runnable Vite SSR environment.');
+    }
+
     const entry = resolveEntry(server);
-    const loaded = await server.ssrLoadModule(entry);
+    const loaded = await environment.runner.import(entry);
 
     if (!isComponentType(loaded.default)) {
       throw new Error(`The React Live View entry "${options.entry}" must have a default React component export.`);
@@ -302,6 +311,18 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       ].join('\n');
     },
 
+    transform: {
+      order: 'pre',
+
+      async handler(code, id) {
+        if (this.environment.name !== 'ssr') {
+          return null;
+        }
+
+        return transformReactRefreshModule(code, id, this.environment.config);
+      },
+    },
+
     transformIndexHtml: {
       order: 'post',
 
@@ -396,13 +417,11 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       order: 'post',
 
       async handler({ modules, server, timestamp }) {
-        if (this.environment.name !== 'ssr' || disposed) {
+        if (!isRunnableDevEnvironment(this.environment) || disposed) {
           return;
         }
 
-        // The application is loaded through ssrLoadModule(), so its module
-        // graph belongs to the SSR environment. Invalidate those modules
-        // before loading a fresh application component.
+        // Invalidate changed SSR modules before importing the updated entry.
         const invalidatedModules = new Set<(typeof modules)[number]>();
 
         for (const module of modules) {
@@ -418,30 +437,38 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
         }
 
         try {
-          const nextHandler = await loadDocumentHandler(server);
-          const previousHandler = documentHandler;
+          const entry = resolveEntry(server);
+          const loaded = await this.environment.runner.import(entry);
 
-          documentHandler = nextHandler;
-
-          if (previousHandler !== undefined) {
-            try {
-              await previousHandler.dispose();
-            } catch (error) {
-              reportError(error);
-            }
+          if (!isComponentType(loaded.default)) {
+            throw new Error(`The React Live View entry "${options.entry}" must have a default React component export.`);
           }
 
-          // The client environment owns the browser HMR channel.
-          // A full reload creates a fresh HTTP Session using the new handler.
-          serverLifecycle('Application updated; reloading browser sessions.');
-          server.hot.send({ type: 'full-reload' });
+          const refreshed = performReactRefresh();
+          const handler = documentHandler;
+
+          if (handler === undefined) {
+            return [];
+          }
+
+          // New Sessions use the updated App. Existing Sessions are updated
+          // independently by React Refresh through the renderer DevTools hook.
+          await handler.updateApp(loaded.default);
+
+          if (refreshed) {
+            serverLifecycle('Application updated through React Fast Refresh.');
+          } else {
+            // Changes without a compatible React Refresh update need a reload.
+            serverLifecycle('Application updated; reloading browser sessions.');
+            server.hot.send({ type: 'full-reload' });
+          }
 
           // We handled this SSR update ourselves.
           return [];
         } catch (error) {
           reportError(error);
 
-          // Do not let Vite attempt normal SSR HMR for this custom renderer.
+          // Keep the existing runtime and Sessions alive if the update fails.
           return [];
         }
       },

@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@react-live-view/runtime": "workspace:*",
+    "react-refresh": "^0.19.0",
     "ws": "^8.18.3"
   },
   "peerDependencies": {
