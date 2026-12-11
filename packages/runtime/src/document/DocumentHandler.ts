@@ -1,4 +1,4 @@
-import { Effect, ManagedRuntime, Option } from 'effect';
+import { Effect, Exit, ManagedRuntime, Option } from 'effect';
 import { type ComponentType, createElement } from 'react';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { SessionFactory } from '../session/SessionFactory.js';
@@ -145,76 +145,77 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
     onError: reportError,
   });
 
-  const fetch = async (request: Request): Promise<Response> => {
+  const fetch = (request: Request): Promise<Response> => {
     if (request.method !== 'GET') {
-      return new Response('Method Not Allowed', {
-        status: 405,
-        headers: {
-          allow: 'GET',
-          'content-type': 'text/plain; charset=utf-8',
-        },
-      });
+      return Promise.resolve(
+        new Response('Method Not Allowed', {
+          status: 405,
+          headers: {
+            allow: 'GET',
+            'content-type': 'text/plain; charset=utf-8',
+          },
+        })
+      );
     }
 
-    let sessionId: SessionId | undefined;
+    const program = Effect.gen(function* () {
+      const manager = yield* SessionManager;
+      const sessionId = yield* manager.create();
 
-    try {
-      const created = await runtime.runPromise(
+      return yield* Effect.onExit(
         Effect.gen(function* () {
-          const manager = yield* SessionManager;
-          const id = yield* manager.create();
-          const result = yield* manager.get(id);
+          const result = yield* manager.get(sessionId);
 
           if (Option.isNone(result)) {
-            yield* manager.close(id);
             return yield* Effect.fail(new Error('The newly created Session could not be retrieved.'));
           }
 
-          return {
-            id,
-            session: result.value,
-          };
-        })
+          return yield* Effect.try({
+            try: () => {
+              const session = result.value;
+
+              session.renderer.render(createElement(options.App));
+
+              const snapshot = createHostTreeSnapshot(session.renderer.getHostTree());
+              const html = renderDocument(snapshot, sessionId);
+
+              return new Response(html, {
+                status: 200,
+                headers: {
+                  'content-type': 'text/html; charset=utf-8',
+                },
+              });
+            },
+            catch: (error) => error,
+          });
+        }),
+        (exit) =>
+          Exit.isFailure(exit)
+            ? manager.close(sessionId).pipe(
+                Effect.catch((cleanupError) =>
+                  Effect.sync(() => {
+                    reportError(cleanupError);
+                  })
+                )
+              )
+            : Effect.void
       );
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          reportError(error);
 
-      sessionId = created.id;
+          return new Response('Internal Server Error', {
+            status: 500,
+            headers: {
+              'content-type': 'text/plain; charset=utf-8',
+            },
+          });
+        })
+      )
+    );
 
-      created.session.renderer.render(createElement(options.App));
-
-      const snapshot = createHostTreeSnapshot(created.session.renderer.getHostTree());
-      const html = renderDocument(snapshot, created.id);
-
-      return new Response(html, {
-        status: 200,
-        headers: {
-          'content-type': 'text/html; charset=utf-8',
-        },
-      });
-    } catch (error) {
-      reportError(error);
-
-      const failedSessionId = sessionId;
-
-      if (failedSessionId !== undefined) {
-        try {
-          await runtime.runPromise(
-            Effect.gen(function* () {
-              const manager = yield* SessionManager;
-              yield* manager.close(failedSessionId);
-            })
-          );
-        } catch (cleanupError) {
-          reportError(cleanupError);
-        }
-      }
-
-      return new Response('Internal Server Error', {
-        status: 500,
-        headers: {
-          'content-type': 'text/plain; charset=utf-8',
-        },
-      });
-    }
+    return runtime.runPromise(program);
   };
 
   const connect = (sessionId: string, transport: DuplexTransport): Promise<void> =>
