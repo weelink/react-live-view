@@ -77,11 +77,12 @@ export interface DocumentHandler {
   /**
    * Replaces the application component used by this handler.
    *
-   * This internal operation is used by development integrations to update
-   * existing Sessions without disposing their runtime or connections.
+   * This internal operation updates the component used for subsequently
+   * created Sessions. Existing Sessions are left untouched so development
+   * integrations can update them through React Fast Refresh.
    *
    * @param App The replacement application component.
-   * @returns A Promise that resolves when active Sessions have been updated.
+   * @returns A Promise that resolves when the application component is updated.
    *
    * @internal
    */

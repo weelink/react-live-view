@@ -142,16 +142,7 @@ describe('Document handler lifecycle', () => {
 
       expect(transportClosed).toBe(false);
 
-      const update = JSON.parse(messages[1]!) as {
-        readonly type: string;
-        readonly mutations: readonly {
-          readonly type: string;
-          readonly value?: string;
-        }[];
-      };
-
-      expect(update.type).toBe('host-tree-commit');
-      expect(JSON.stringify(update.mutations)).toContain('Updated content');
+      expect(messages).toHaveLength(1);
 
       let updatedResponse: Response | undefined;
 

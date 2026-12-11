@@ -68,13 +68,13 @@ export class SessionManager extends Context.Service<
     readonly render: (id: SessionId) => Effect.Effect<void, unknown>;
 
     /**
-     * Replaces the application component and rerenders every active Session.
-     *
-     * The replacement also becomes the component used for subsequently
-     * rendered Sessions.
+     * Replaces the application component used when rendering new Sessions.
+     * Existing Sessions are deliberately left untouched. Development
+     * integrations can update their component trees through React Fast Refresh,
+     * which preserves state for compatible component families.
      *
      * @param App The replacement application component.
-     * @returns An effect that updates the application and active Sessions.
+     * @returns An effect that updates the current application component.
      */
     readonly updateApp: (App: ComponentType) => Effect.Effect<void, unknown>;
 
@@ -291,21 +291,7 @@ export class SessionManager extends Context.Service<
             });
           });
 
-        const updateApp = (App: ComponentType) =>
-          Effect.gen(function* () {
-            yield* Ref.set(currentApp, App);
-
-            const current = yield* Ref.get(sessions);
-
-            yield* Effect.forEach(
-              Array.from(current.values()),
-              ({ session }) =>
-                Effect.sync(() => {
-                  session.renderer.render(createElement(App));
-                }),
-              { discard: true }
-            );
-          });
+        const updateApp = (App: ComponentType) => Ref.set(currentApp, App);
 
         const connect = (id: SessionId, token: object) =>
           Effect.uninterruptible(
