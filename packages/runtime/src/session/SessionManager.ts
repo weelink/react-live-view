@@ -1,4 +1,5 @@
 import { Context, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from 'effect';
+import { type ComponentType, createElement } from 'react';
 
 import type { Session } from './Session.js';
 import { SessionFactory } from './SessionFactory.js';
@@ -59,6 +60,25 @@ export class SessionManager extends Context.Service<
     readonly get: (id: SessionId) => Effect.Effect<Option.Option<Session>>;
 
     /**
+     * Renders the current application component into an existing Session.
+     *
+     * @param id The identifier of the Session to render.
+     * @returns An effect that renders the current application component.
+     */
+    readonly render: (id: SessionId) => Effect.Effect<void, unknown>;
+
+    /**
+     * Replaces the application component and rerenders every active Session.
+     *
+     * The replacement also becomes the component used for subsequently
+     * rendered Sessions.
+     *
+     * @param App The replacement application component.
+     * @returns An effect that updates the application and active Sessions.
+     */
+    readonly updateApp: (App: ComponentType) => Effect.Effect<void, unknown>;
+
+    /**
      * Marks a session as connected.
      *
      * The token identifies this particular connection. A later connection
@@ -95,17 +115,23 @@ export class SessionManager extends Context.Service<
    *
    * @param factoryLayer The layer providing the session factory.
    * @param retention The initial-connection and disconnected retention periods.
+   * @param initialApp The application component used for new Sessions.
    * @returns A layer providing the session manager.
    *
    * @internal
    */
-  static readonly layerWithFactory = (factoryLayer: Layer.Layer<SessionFactory>, retention: SessionRetention = {}) =>
+  static readonly layerWithFactory = (
+    factoryLayer: Layer.Layer<SessionFactory>,
+    retention: SessionRetention = {},
+    initialApp: ComponentType = () => null
+  ) =>
     Layer.effect(
       SessionManager,
       Effect.gen(function* () {
         const applicationScope = yield* Scope.Scope;
         const factory = yield* SessionFactory;
         const sessions = yield* Ref.make(new Map<SessionId, ManagedSession>());
+        const currentApp = yield* Ref.make(initialApp);
 
         const initialConnectionMs = retention.initialConnectionMs ?? 30_000;
         const disconnectedMs = retention.disconnectedMs ?? 30_000;
@@ -250,6 +276,37 @@ export class SessionManager extends Context.Service<
             return managed === undefined ? Option.none() : Option.some(managed.session);
           });
 
+        const render = (id: SessionId) =>
+          Effect.gen(function* () {
+            const managed = (yield* Ref.get(sessions)).get(id);
+
+            if (managed === undefined) {
+              return yield* Effect.fail(new Error('The requested Session is no longer active.'));
+            }
+
+            const App = yield* Ref.get(currentApp);
+
+            yield* Effect.sync(() => {
+              managed.session.renderer.render(createElement(App));
+            });
+          });
+
+        const updateApp = (App: ComponentType) =>
+          Effect.gen(function* () {
+            yield* Ref.set(currentApp, App);
+
+            const current = yield* Ref.get(sessions);
+
+            yield* Effect.forEach(
+              Array.from(current.values()),
+              ({ session }) =>
+                Effect.sync(() => {
+                  session.renderer.render(createElement(App));
+                }),
+              { discard: true }
+            );
+          });
+
         const connect = (id: SessionId, token: object) =>
           Effect.uninterruptible(
             Effect.gen(function* () {
@@ -315,7 +372,7 @@ export class SessionManager extends Context.Service<
             })
           );
 
-        return SessionManager.of({ create, get, connect, disconnect, close });
+        return SessionManager.of({ create, get, render, updateApp, connect, disconnect, close });
       })
     ).pipe(Layer.provide(factoryLayer));
 

@@ -1,5 +1,5 @@
 import { Effect, Exit, ManagedRuntime, Option } from 'effect';
-import { type ComponentType, createElement } from 'react';
+import type { ComponentType } from 'react';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { SessionFactory } from '../session/SessionFactory.js';
 import type { SessionId } from '../session/SessionId.js';
@@ -75,6 +75,19 @@ export interface DocumentHandler {
   readonly connect: (sessionId: string, transport: DuplexTransport) => Promise<void>;
 
   /**
+   * Replaces the application component used by this handler.
+   *
+   * This internal operation is used by development integrations to update
+   * existing Sessions without disposing their runtime or connections.
+   *
+   * @param App The replacement application component.
+   * @returns A Promise that resolves when active Sessions have been updated.
+   *
+   * @internal
+   */
+  readonly updateApp: (App: ComponentType) => Promise<void>;
+
+  /**
    * Disposes the handler and closes its application runtime.
    *
    * All Sessions still owned by the SessionManager are closed as part of
@@ -125,7 +138,8 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
   const runtime = ManagedRuntime.make(
     SessionManager.layerWithFactory(
       SessionFactory.layerWithErrorReporter((_message, error) => reportError(error)),
-      options.sessionRetention
+      options.sessionRetention,
+      options.App
     )
   );
 
@@ -170,6 +184,8 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
 
       return yield* Effect.onExit(
         Effect.gen(function* () {
+          yield* manager.render(sessionId);
+
           const result = yield* manager.get(sessionId);
 
           if (Option.isNone(result)) {
@@ -178,11 +194,7 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
 
           return yield* Effect.try({
             try: () => {
-              const session = result.value;
-
-              session.renderer.render(createElement(options.App));
-
-              const snapshot = createHostTreeSnapshot(session.renderer.getHostTree());
+              const snapshot = createHostTreeSnapshot(result.value.renderer.getHostTree());
               const html = renderDocument(snapshot, sessionId);
 
               return new Response(html, {
@@ -227,9 +239,18 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
   const connect = (sessionId: string, transport: DuplexTransport): Promise<void> =>
     runtime.runPromise(connectionHandler.connect(sessionId as SessionId, transport));
 
+  const updateApp = (App: ComponentType): Promise<void> =>
+    runtime.runPromise(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        yield* manager.updateApp(App);
+      })
+    );
+
   return {
     fetch,
     connect,
+    updateApp,
     dispose: () => runtime.dispose(),
   };
 };
