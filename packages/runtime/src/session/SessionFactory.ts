@@ -129,19 +129,17 @@ export class SessionFactory extends Context.Service<
               }
             };
 
-            const renderer = yield* Effect.sync(() =>
-              createReactRenderer({
-                onCommit: publishCommit,
-                onError: (error) => reportError('An unexpected Session runtime error occurred.', error),
-              })
+            const renderer = yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                createReactRenderer({
+                  onCommit: publishCommit,
+                  onError: (error) => reportError('An unexpected Session runtime error occurred.', error),
+                })
+              ),
+              (renderer) => Effect.sync(() => renderer.unmount())
             );
 
             lastSnapshot = createHostTreeSnapshot(renderer.getHostTree());
-
-            yield* Scope.addFinalizer(
-              scope,
-              Effect.sync(() => renderer.unmount())
-            );
 
             yield* Scope.addFinalizer(
               scope,
