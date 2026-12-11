@@ -113,7 +113,7 @@ const indexSnapshot = (snapshot: HostTreeSnapshot): SnapshotIndex => {
     nodes.set(node.id, node);
     parents.set(node.id, parentId);
 
-    if (node.type === 'element') {
+    if (node.type !== 'text') {
       const childIds = node.children.map((child) => child.id);
       children.set(node.id, childIds);
 
@@ -232,7 +232,7 @@ const removeDeletedSubtrees = (
   if (next.nodes.has(nodeId)) {
     const node = working.nodes.get(nodeId);
 
-    if (node?.type === 'element') {
+    if (node !== undefined && node.type !== 'text') {
       for (const childId of [...getChildren(working, nodeId)]) {
         removeDeletedSubtrees(childId, working, next, mutations);
       }
@@ -266,7 +266,7 @@ const removeDeletedSubtrees = (
 const deleteWorkingSubtree = (nodeId: string, working: WorkingTree): void => {
   const node = working.nodes.get(nodeId);
 
-  if (node?.type === 'element') {
+  if (node !== undefined && node.type !== 'text') {
     for (const childId of [...getChildren(working, nodeId)]) {
       deleteWorkingSubtree(childId, working);
     }
@@ -309,7 +309,7 @@ const attachTargetTree = (
       appendMove(working, mutations, node.id, parentId, null);
     }
 
-    if (node.type === 'element') {
+    if (node.type !== 'text') {
       attachTargetTree(node.children, node.id, working, next, mutations);
     }
   }
@@ -318,6 +318,13 @@ const attachTargetTree = (
 const shallowSnapshot = (node: HostNodeSnapshot): HostNodeSnapshot => {
   if (node.type === 'text') {
     return node;
+  }
+
+  if (node.type === 'client-component') {
+    return {
+      ...node,
+      children: [],
+    };
   }
 
   return {
@@ -370,7 +377,7 @@ const reconcileDescendantOrder = (
   working: WorkingTree,
   mutations: HostTreeMutation[]
 ): void => {
-  if (node.type !== 'element') {
+  if (node.type === 'text') {
     return;
   }
 
@@ -401,12 +408,21 @@ const appendNodeUpdates = (previous: SnapshotIndex, next: SnapshotIndex, mutatio
       continue;
     }
 
-    if (nextNode.type !== 'element' || previousNode.type !== 'element') {
+    if (
+      (nextNode.type !== 'element' && nextNode.type !== 'client-component') ||
+      (previousNode.type !== 'element' && previousNode.type !== 'client-component')
+    ) {
       continue;
     }
 
     const set: Record<string, SerializableValue> = {};
     const remove: string[] = [];
+
+    if (nextNode.type === 'client-component' && previousNode.type === 'client-component') {
+      if (nextNode.componentId !== previousNode.componentId) {
+        set.componentId = nextNode.componentId;
+      }
+    }
 
     for (const [key, value] of Object.entries(nextNode.props)) {
       if (!Object.hasOwn(previousNode.props, key) || !deepEqual(previousNode.props[key], value)) {
@@ -420,7 +436,10 @@ const appendNodeUpdates = (previous: SnapshotIndex, next: SnapshotIndex, mutatio
       }
     }
 
-    const eventsChanged = !deepEqual(previousNode.events, nextNode.events);
+    const eventsChanged =
+      nextNode.type === 'element' &&
+      previousNode.type === 'element' &&
+      !deepEqual(previousNode.events, nextNode.events);
 
     if (Object.keys(set).length > 0 || remove.length > 0 || eventsChanged) {
       mutations.push({
@@ -428,7 +447,7 @@ const appendNodeUpdates = (previous: SnapshotIndex, next: SnapshotIndex, mutatio
         nodeId,
         set,
         remove,
-        ...(eventsChanged ? { events: nextNode.events } : {}),
+        ...(eventsChanged && nextNode.type === 'element' ? { events: nextNode.events } : {}),
       });
     }
   }

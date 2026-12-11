@@ -1,4 +1,6 @@
+import { CLIENT_COMPONENT_TAG } from '../internal/ClientComponentReference.js';
 import type {
+  ClientComponentNodeSnapshot,
   ElementNodeSnapshot,
   EventBindingSnapshot,
   HostNodeSnapshot,
@@ -13,6 +15,7 @@ import { getNode, getRootChildren } from './HostTree.js';
 import { isSupportedReactEventProp } from './ReactEventAdapter.js';
 
 export type {
+  ClientComponentNodeSnapshot,
   ElementNodeSnapshot,
   EventBindingSnapshot,
   HostNodeSnapshot,
@@ -106,13 +109,17 @@ const snapshotTextNode = (node: Extract<HostNode, { readonly kind: 'text' }>): T
  * @param tree The source Host Tree.
  * @param node The source element node.
  * @param visited Node identifiers already visited during this traversal.
- * @returns The immutable element snapshot.
+ * @returns The immutable element or client component snapshot.
  */
 const snapshotElementNode = (
   tree: HostTree,
   node: Extract<HostNode, { readonly kind: 'element' }>,
   visited: Set<HostNodeId>
-): ElementNodeSnapshot => {
+): ElementNodeSnapshot | ClientComponentNodeSnapshot => {
+  if (node.tagName === CLIENT_COMPONENT_TAG) {
+    return snapshotClientComponentNode(tree, node, visited);
+  }
+
   const props = serializeProps(node.props);
   const events = snapshotEvents(node.id, node.events);
   const children = node.children.map((childId) => snapshotNode(tree, childId, visited));
@@ -123,6 +130,49 @@ const snapshotElementNode = (
     tagName: node.tagName,
     props,
     events,
+    children: Object.freeze(children),
+  });
+};
+
+/**
+ * Creates a snapshot of a client component reference.
+ *
+ * Client component props must be serializable. Function-valued event props
+ * are rejected instead of being interpreted as server-side remote events.
+ *
+ * @param tree The source Host Tree.
+ * @param node The client component host node.
+ * @param visited Node identifiers already visited during this traversal.
+ * @returns The immutable client component snapshot.
+ */
+const snapshotClientComponentNode = (
+  tree: HostTree,
+  node: Extract<HostNode, { readonly kind: 'element' }>,
+  visited: Set<HostNodeId>
+): ClientComponentNodeSnapshot => {
+  if (Object.keys(node.events).length > 0) {
+    throw new HostTreeSnapshotError(
+      `Client component "${node.id}" cannot receive function-valued event props across the client boundary.`
+    );
+  }
+
+  const componentId = node.props.componentId;
+
+  if (typeof componentId !== 'string' || componentId.length === 0) {
+    throw new HostTreeSnapshotError(`Client component "${node.id}" is missing a valid component identifier.`);
+  }
+
+  const props: Record<string, unknown> = { ...node.props };
+  delete props.componentId;
+
+  const serializedProps = serializeProps(props);
+  const children = node.children.map((childId) => snapshotNode(tree, childId, visited));
+
+  return Object.freeze({
+    id: node.id,
+    type: 'client-component',
+    componentId,
+    props: serializedProps,
     children: Object.freeze(children),
   });
 };

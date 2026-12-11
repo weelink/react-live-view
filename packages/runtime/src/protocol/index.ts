@@ -1,4 +1,5 @@
 export type {
+  ClientComponentNodeSnapshot,
   ElementNodeSnapshot,
   EventBindingSnapshot,
   HostNodeSnapshot,

@@ -40,9 +40,11 @@ let server: ViteDevServer;
 let baseUrl: string;
 let webSocketBaseUrl: string;
 let originalAppSource: string;
+let originalLabelSource: string;
 
 const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
 const fixtureAppPath = fileURLToPath(new URL('./fixtures/basic/App.tsx', import.meta.url));
+const fixtureLabelPath = fileURLToPath(new URL('./fixtures/basic/label.ts', import.meta.url));
 
 /**
  * Finds an element node with the requested tag name.
@@ -182,6 +184,7 @@ const waitForMessageContaining = (socket: WebSocket, fragment: string): Promise<
 describe('React Live View Vite plugin', () => {
   beforeAll(async () => {
     const diskSource = await readFile(fixtureAppPath, 'utf8');
+    originalLabelSource = await readFile(fixtureLabelPath, 'utf8');
 
     // Normalize a fixture left behind by an interrupted previous test run.
     originalAppSource = diskSource.replace(
@@ -229,6 +232,10 @@ describe('React Live View Vite plugin', () => {
     // Restore the fixture after the Vite watcher has stopped.
     if (originalAppSource !== undefined) {
       await writeFile(fixtureAppPath, originalAppSource, 'utf8');
+    }
+
+    if (originalLabelSource !== undefined) {
+      await writeFile(fixtureLabelPath, originalLabelSource, 'utf8');
     }
   }, 30_000);
 
@@ -547,6 +554,57 @@ describe('React Live View Vite plugin', () => {
     } finally {
       socket.terminate();
       hotSend.mockRestore();
+    }
+  }, 30_000);
+
+  it('falls back to a full reload when the application has no React Refresh instrumentation', async () => {
+    const fallbackAppPath = fileURLToPath(new URL('./fixtures/basic/AppWithoutRefresh.ts', import.meta.url));
+    const originalSource = await readFile(fallbackAppPath, 'utf8');
+    const updatedSource = originalSource.replaceAll('Fallback baseline', 'Fallback updated');
+
+    expect(updatedSource).not.toBe(originalSource);
+
+    const fallbackServer = await createServer({
+      configFile: false,
+      root: fixtureRoot,
+      logLevel: 'silent',
+      plugins: [
+        reactLiveView({
+          entry: './AppWithoutRefresh.ts',
+        }),
+      ],
+      server: {
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: false,
+      },
+    });
+
+    await fallbackServer.listen();
+
+    const hotSend = vi.spyOn(fallbackServer.hot, 'send');
+
+    const hasFullReload = (payload: unknown): boolean =>
+      typeof payload === 'object' && payload !== null && 'type' in payload && payload.type === 'full-reload';
+
+    try {
+      const normalizedPath = fallbackAppPath.replaceAll('\\', '/');
+      const ssrModules = fallbackServer.environments.ssr.moduleGraph.getModulesByFile(normalizedPath);
+
+      expect(ssrModules?.size ?? 0).toBeGreaterThan(0);
+
+      await writeFile(fallbackAppPath, updatedSource, 'utf8');
+
+      await vi.waitFor(
+        () => {
+          expect(hotSend.mock.calls.some(([payload]) => hasFullReload(payload))).toBe(true);
+        },
+        { timeout: 10_000 }
+      );
+    } finally {
+      hotSend.mockRestore();
+      await fallbackServer.close();
+      await writeFile(fallbackAppPath, originalSource, 'utf8');
     }
   }, 30_000);
 });

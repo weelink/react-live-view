@@ -1,3 +1,4 @@
+import { CLIENT_COMPONENT_TAG } from '../internal/ClientComponentReference.js';
 import type { HostNodeSnapshot, HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
 import type { HostTreeCommitMessage, HostTreeMutation, HostTreeSnapshotMessage } from '../protocol/MessageSchema.js';
 import type { HostNodeId, HostSubtree } from '../renderer/HostNode.js';
@@ -178,6 +179,9 @@ const createTree = (snapshot: HostTreeSnapshot) => {
 /**
  * Converts a serializable snapshot node into an internal Host Tree subtree.
  *
+ * Client component nodes are represented internally by the same marker
+ * element emitted by the server-side client component reference.
+ *
  * @param node The snapshot node to convert.
  * @returns The corresponding internal subtree.
  */
@@ -187,6 +191,20 @@ const toSubtree = (node: HostNodeSnapshot): HostSubtree => {
       id: node.id as HostNodeId,
       kind: 'text',
       text: node.value,
+    };
+  }
+
+  if (node.type === 'client-component') {
+    return {
+      id: node.id as HostNodeId,
+      kind: 'element',
+      tagName: CLIENT_COMPONENT_TAG,
+      props: {
+        ...node.props,
+        componentId: node.componentId,
+      },
+      events: {},
+      children: node.children.map(toSubtree),
     };
   }
 

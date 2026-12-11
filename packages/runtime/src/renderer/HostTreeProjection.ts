@@ -103,6 +103,9 @@ const projectDocumentNode = (node: HostNodeSnapshot, createEventHandlers?: HostN
 /**
  * Projects a Host Tree node with optional document-specific metadata.
  *
+ * Client components are represented by their server-rendered children until
+ * the browser-side client component loader is installed.
+ *
  * @param node The node to project.
  * @param createEventHandlers Optional factory for browser event handlers.
  * @param includeNodeId Whether to add the framework node identifier.
@@ -115,6 +118,14 @@ const projectNode = (
 ): ReactNode => {
   if (node.type === 'text') {
     return node.value;
+  }
+
+  if (node.type === 'client-component') {
+    return createElement(
+      Fragment,
+      { key: node.id },
+      ...node.children.map((child) => projectNode(child, createEventHandlers, includeNodeId))
+    );
   }
 
   const eventProps =

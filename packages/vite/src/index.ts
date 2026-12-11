@@ -417,7 +417,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       order: 'post',
 
       async handler({ modules, server, timestamp }) {
-        if (!isRunnableDevEnvironment(this.environment) || disposed) {
+        if (this.environment.name !== 'ssr' || !isRunnableDevEnvironment(this.environment) || disposed) {
           return;
         }
 
@@ -444,16 +444,15 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
             throw new Error(`The React Live View entry "${options.entry}" must have a default React component export.`);
           }
 
-          const refreshed = performReactRefresh();
           const handler = documentHandler;
 
           if (handler === undefined) {
             return [];
           }
 
-          // New Sessions use the updated App. Existing Sessions are updated
-          // independently by React Refresh through the renderer DevTools hook.
+          // Update the App used by new Sessions before refreshing existing ones.
           await handler.updateApp(loaded.default);
+          const refreshed = performReactRefresh();
 
           if (refreshed) {
             serverLifecycle('Application updated through React Fast Refresh.');

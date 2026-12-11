@@ -65,7 +65,10 @@ export const TextNodeSnapshotSchema = Schema.Struct({
   value: Schema.String,
 });
 
-/** Snapshot of a Host Tree element node. */
+/** Snapshot of a Host Tree text node. */
+export type TextNodeSnapshot = typeof TextNodeSnapshotSchema.Type;
+
+/** Snapshot of a regular Host Tree element node. */
 export interface ElementNodeSnapshot {
   readonly id: string;
   readonly type: 'element';
@@ -75,11 +78,22 @@ export interface ElementNodeSnapshot {
   readonly children: readonly HostNodeSnapshot[];
 }
 
-/** Snapshot of a Host Tree text node. */
-export type TextNodeSnapshot = typeof TextNodeSnapshotSchema.Type;
+/**
+ * Snapshot of a client component reference.
+ *
+ * The component is loaded in the browser. Its children remain part of the
+ * server-rendered Host Tree and are supplied as its React children.
+ */
+export interface ClientComponentNodeSnapshot {
+  readonly id: string;
+  readonly type: 'client-component';
+  readonly componentId: string;
+  readonly props: SerializableProps;
+  readonly children: readonly HostNodeSnapshot[];
+}
 
 /** A serializable Host Tree node. */
-export type HostNodeSnapshot = ElementNodeSnapshot | TextNodeSnapshot;
+export type HostNodeSnapshot = ElementNodeSnapshot | ClientComponentNodeSnapshot | TextNodeSnapshot;
 
 /**
  * Schema for recursively nested Host Tree nodes.
@@ -92,6 +106,13 @@ export const HostNodeSnapshotSchema: Schema.Codec<HostNodeSnapshot> = Schema.Uni
     tagName: Schema.String,
     props: Schema.Record(Schema.String, SerializableValueSchema),
     events: Schema.Array(EventBindingSchema),
+    children: Schema.Array(Schema.suspend((): Schema.Codec<HostNodeSnapshot> => HostNodeSnapshotSchema)),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal('client-component'),
+    componentId: Schema.String,
+    props: Schema.Record(Schema.String, SerializableValueSchema),
     children: Schema.Array(Schema.suspend((): Schema.Codec<HostNodeSnapshot> => HostNodeSnapshotSchema)),
   }),
 ]);
