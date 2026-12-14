@@ -89,8 +89,8 @@ export class SyncBinding<T> implements SyncBindingLifecycle {
   /**
    * Replaces the current snapshot and notifies subscribers.
    *
-   * The binding does not interpret revisions or determine ownership.
-   * Those rules are applied by the synchronization layer.
+   * The synchronization layer is responsible for validating revisions
+   * and determining whether an update is authoritative.
    *
    * @param snapshot The next snapshot.
    */
@@ -104,6 +104,30 @@ export class SyncBinding<T> implements SyncBindingLifecycle {
     for (const listener of this.listeners) {
       listener();
     }
+  };
+
+  /**
+   * Updates the local value while preserving its current authoritative
+   * revision.
+   *
+   * @param update Calculates the next value from the current value.
+   */
+  readonly updateValue = (update: (current: T) => T): void => {
+    if (this.disposed) {
+      return;
+    }
+
+    const current = this.snapshot;
+    const value = update(current.value);
+
+    if (Object.is(current.value, value)) {
+      return;
+    }
+
+    this.setSnapshot({
+      value,
+      revision: current.revision,
+    });
   };
 
   /**

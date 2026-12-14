@@ -6,6 +6,7 @@ import {
   HostTreeStore,
   HostTreeView,
   PROTOCOL_VERSION,
+  SyncBindingRegistry,
   validateHostTreeSnapshot,
 } from '@react-live-view/runtime/client';
 import { Effect, Exit, Scope } from 'effect';
@@ -467,6 +468,8 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
     browserInfo('WebSocket connected.');
 
+    const syncBindingRegistry = yield* Scope.provide(scope)(SyncBindingRegistry.make);
+
     root = hydrateRoot(
       document,
       createElement(HostTreeView, {
@@ -475,6 +478,10 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         bootstrapScriptContent,
         clientComponentResolver: options.clientComponentResolver,
         onEvent: (message: ClientEventMessage) => transport.send(message),
+        syncBindingRegistry,
+        onSyncBindingError: (error: unknown) => {
+          reportError(error instanceof Error ? error : new Error(String(error)));
+        },
       })
     );
 

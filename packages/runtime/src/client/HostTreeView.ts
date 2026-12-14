@@ -1,8 +1,10 @@
-import { type ReactNode, useCallback, useSyncExternalStore } from 'react';
+import { createElement, type ReactNode, useCallback, useSyncExternalStore } from 'react';
 
 import type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { type ClientComponentResolver, projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
+import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
+import { SyncBindingRuntimeContext } from '../sync-state/SyncBindingRuntimeContext.js';
 import type { HostTreeStore } from './HostTreeStore.js';
 import { createRemoteEventHandler } from './RemoteEventAdapter.js';
 
@@ -28,15 +30,22 @@ export interface HostTreeViewProps {
    * When omitted, the runtime uses its development module loader.
    */
   readonly clientComponentResolver?: ClientComponentResolver;
+
+  /** The browser Session's synchronized state binding registry. */
+  readonly syncBindingRegistry: SyncBindingRegistryService;
+
+  /** Reports errors encountered while releasing synchronized bindings. */
+  readonly onSyncBindingError?: (error: unknown) => void;
 }
 
 /**
  * React projection of the current browser-side Host Tree.
  *
  * React DOM remains the sole owner of DOM mutations. The component subscribes
- * to the HostTreeStore and installs remote event handlers on projected nodes.
+ * to the HostTreeStore and provides the browser Session's synchronization
+ * runtime to projected client components.
  *
- * @param props The store, bootstrap data, event transport, and optional component resolver.
+ * @param props The store, bootstrap data, event transport, and runtime services.
  * @returns The projected complete HTML document.
  */
 export const HostTreeView = ({
@@ -45,6 +54,8 @@ export const HostTreeView = ({
   bootstrapScriptContent,
   onEvent,
   clientComponentResolver,
+  syncBindingRegistry,
+  onSyncBindingError,
 }: HostTreeViewProps): ReactNode => {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, () => serverSnapshot);
 
@@ -59,5 +70,21 @@ export const HostTreeView = ({
     [onEvent]
   );
 
-  return projectHostTreeDocument(snapshot, bootstrapScriptContent, createEventHandlers, clientComponentResolver);
+  const document = projectHostTreeDocument(
+    snapshot,
+    bootstrapScriptContent,
+    createEventHandlers,
+    clientComponentResolver
+  );
+
+  return createElement(
+    SyncBindingRuntimeContext.Provider,
+    {
+      value: {
+        registry: syncBindingRegistry,
+        onError: onSyncBindingError,
+      },
+    },
+    document
+  );
 };

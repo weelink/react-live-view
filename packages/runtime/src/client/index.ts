@@ -2,6 +2,8 @@ export type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
 export type { ClientEventMessage } from '../protocol/MessageSchema.js';
 export { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 export { encodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
+/** @internal */
+export { SyncBindingRegistry } from '../sync-state/SyncBindingRegistry.js';
 export type {
   HostTreeClientOptions,
   HostTreeClientOutboundMessage,
