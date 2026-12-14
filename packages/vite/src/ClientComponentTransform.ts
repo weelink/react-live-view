@@ -13,6 +13,18 @@ export interface ClientComponentModuleAst {
 /** Parser language selected from the module extension. */
 export type ClientComponentModuleLanguage = 'js' | 'jsx' | 'ts' | 'tsx';
 
+/** Metadata identifying one exported client component. */
+export interface ClientComponentExport {
+  /** Stable project-relative component identifier. */
+  readonly componentId: string;
+
+  /** Project-relative source module path. */
+  readonly moduleId: string;
+
+  /** Name of the component's module export. */
+  readonly exportName: string;
+}
+
 type ClientComponentModuleParser = (code: string, language: ClientComponentModuleLanguage) => ClientComponentModuleAst;
 
 interface ClientComponentTransformResult {
@@ -20,6 +32,8 @@ interface ClientComponentTransformResult {
   readonly map: null;
   readonly moduleType: 'js';
 }
+
+type ClientComponentExportCollector = (component: ClientComponentExport) => void;
 
 const getNode = (value: unknown): AstNode | undefined =>
   typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string'
@@ -205,10 +219,13 @@ const getLanguage = (id: string): ClientComponentModuleLanguage | undefined => {
  * of the development server URL and can be resolved through a production
  * manifest.
  *
+ * When provided, `collectExport` receives metadata for each runtime export.
+ *
  * @param code Original module source.
  * @param id Vite module identifier.
  * @param root Absolute Vite project root.
  * @param parse Parses the source using the language selected for the module.
+ * @param collectExport Receives metadata for each discovered client component.
  * @returns The proxy module, or `null` for ordinary modules.
  * @internal
  */
@@ -216,7 +233,8 @@ export const transformClientComponentModule = (
   code: string,
   id: string,
   root: string,
-  parse: ClientComponentModuleParser
+  parse: ClientComponentModuleParser,
+  collectExport?: ClientComponentExportCollector
 ): ClientComponentTransformResult | null => {
   const cleanId = id.split('?')[0] ?? id;
   const language = getLanguage(cleanId);
@@ -239,6 +257,14 @@ export const transformClientComponentModule = (
 
   const exportNames = collectExportNames(program);
   const moduleId = relativePath.split(sep).join('/');
+
+  for (const exportName of exportNames) {
+    collectExport?.({
+      componentId: `rlv-client:${moduleId}#${exportName}`,
+      moduleId,
+      exportName,
+    });
+  }
 
   const declarations = exportNames.map((name, index) => {
     const localName = `__rlvClientComponent${index}`;

@@ -6,7 +6,11 @@ import { createDocumentHandler, type DocumentHandler } from '@react-live-view/ru
 import type { ComponentType } from 'react';
 import { type HtmlTagDescriptor, isRunnableDevEnvironment, type Plugin, type ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
-import { type ClientComponentModuleAst, transformClientComponentModule } from './ClientComponentTransform.js';
+import {
+  type ClientComponentExport,
+  type ClientComponentModuleAst,
+  transformClientComponentModule,
+} from './ClientComponentTransform.js';
 import {
   initializeReactRefresh,
   performReactRefresh,
@@ -78,6 +82,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
   let disposed = false;
 
   const clientComponentModuleFiles = new Set<string>();
+  const clientComponentExports = new Map<string, Map<string, ClientComponentExport>>();
 
   const reportError = (error: unknown): void => {
     serverError('Development server error.', error);
@@ -342,7 +347,17 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
           code,
           id,
           this.environment.config.root,
-          (source, lang) => this.parse(source, { lang }) as unknown as ClientComponentModuleAst
+          (source, lang) => this.parse(source, { lang }) as unknown as ClientComponentModuleAst,
+          (component) => {
+            let moduleExports = clientComponentExports.get(component.moduleId);
+
+            if (moduleExports === undefined) {
+              moduleExports = new Map();
+              clientComponentExports.set(component.moduleId, moduleExports);
+            }
+
+            moduleExports.set(component.exportName, component);
+          }
         );
 
         if (clientModule !== null) {
