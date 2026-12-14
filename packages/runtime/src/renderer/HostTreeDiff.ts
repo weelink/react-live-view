@@ -295,7 +295,7 @@ const attachTargetTree = (
       working.nodes.set(node.id, shallowNode);
       working.parents.set(node.id, parentId);
 
-      if (node.type === 'element') {
+      if (node.type !== 'text') {
         working.children.set(node.id, []);
       }
 
