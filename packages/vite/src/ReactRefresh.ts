@@ -45,6 +45,7 @@ export const performReactRefresh = (): boolean => {
 
   return result !== null && result !== undefined;
 };
+4;
 
 type RefreshModuleMode = 'ssr' | 'client';
 

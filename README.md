@@ -1,221 +1,51 @@
-# React Live View
+Ik heb de gepushte versie van `main` nagelopen. De productie-demo is inmiddels goed aangesloten: `build` en `start` staan in de demo-scripts en de Node-adapter wordt via de publieke `@react-live-view/vite/node`-export geïmporteerd.
 
-**React Live View** is an experimental server-driven UI framework built on React.
+Er is wel één concrete documentatiefout overgebleven: `packages/vite/README.md`**&#x20;verwijst nog naar&#x20;**`dist/server/src/App.js`, terwijl de werkende demo `dist/server/App.js` gebruikt. Dat moeten we corrigeren. Ik kijk ook meteen of de beschreven build-output en lifecycle overeenkomen met de adapter.
 
-Write ordinary React components and hooks. Server components execute server-side by default, where React manages their state, effects, event handlers and lifecycle. The browser displays the resulting UI and forwards user interactions to the server over WebSocket.
+## **Bevindingen**
 
-Client Components can be introduced explicitly using the `"use client"` directive. This allows applications to combine server-owned UI and state with interactive components running in the browser.
+- `examples/demo/server.mjs` klopt met de werkende build-output: `dist/server/App.js`.
+- De demo heeft de juiste `build`- en `start`-scripts.
+- De package-export `@react-live-view/vite/node` bestaat en klopt.
+- De adapterdocumentatie beschrijft correct dat de host-app de HTTP-server beheert en zelf `adapter.dispose()` moet aanroepen.
+- De README toont nog de oude server-entrylocatie, zowel in de outputstructuur als in het codevoorbeeld.
 
-The project is inspired by Phoenix LiveView and aims to bring the React component model to server-driven applications.
+Ik zou alleen `packages/vite/README.md` corrigeren. De relevante passage wordt:
 
-> **Experimental:** APIs and protocol details may change. The framework is not yet recommended for production use.
-
-## Packages
-
-| Package                                                                              | Description                                                           |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| [`@react-live-view/runtime`](https://www.npmjs.com/package/@react-live-view/runtime) | Server-side React renderer, Sessions, Host Tree and protocol.         |
-| [`@react-live-view/vite`](https://www.npmjs.com/package/@react-live-view/vite)       | Vite development and production integration, browser runtime and HMR. |
-
-## Requirements
-
-- Node.js compatible with Vite 8.
-- React 19.3 or later within the React 19 release line.
-- Vite 8.
-- pnpm, npm or another compatible package manager.
-
-## Installation
-
-Install the packages in your application:
-
-```bash
-pnpm add @react-live-view/runtime @react-live-view/vite react react-dom
-pnpm add -D vite typescript @types/react @types/react-dom
 ```
 
-## Getting started
+dist/
+├── client/
+│   ├── .vite/
+│   │   └── manifest.json
+│   └── assets/
+└── server/
+    └── App.js
 
-### 1. Configure Vite
+```
 
-Create `vite.config.ts`:
+En in het `server.mjs`-voorbeeld:
 
-```ts
-import { reactLiveView } from '@react-live-view/vite';
-import { defineConfig } from 'vite';
+```
 
-export default defineConfig({
-  plugins: [
-    reactLiveView({
-      entry: './src/App.tsx',
-    }),
-  ],
+const adapter = await createNodeServerAdapter({
+  server,
+  serverEntry: resolve(root, 'dist/server/App.js'),
+  clientManifest: resolve(root, 'dist/client/.vite/manifest.json'),
+  clientAssetsDir: resolve(root, 'dist/client'),
+  onError(error) {
+    console.error('[react-live-view]', error);
+  },
 });
+
 ```
 
-The `entry` option points to the application component. It must have a default React component export.
+De outputlocatie is hier gebaseerd op de daadwerkelijk geteste demo-entry `./src/App.tsx`. Ik zou niet suggereren dat iedere willekeurige entry noodzakelijk dezelfde bestandsnaam oplevert.
 
-### 2. Create your application
+**Verder geen codewijzigingen nodig op basis van deze controle.**
 
-Create `src/App.tsx`:
+Commit message:
 
-```tsx
-import { useState } from 'react';
+`docs(vite): correct production server entry documentation`
 
-function App() {
-  const [count, setCount] = useState(0);
-
-  return (
-    <html lang="en">
-      <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>React Live View</title>
-      </head>
-      <body>
-        <main>
-          <h1>React Live View</h1>
-          <p>Current value: {count}</p>
-
-          <button type="button" onClick={() => setCount((value) => value - 1)}>
-            Decrement
-          </button>
-
-          <button type="button" onClick={() => setCount((value) => value + 1)}>
-            Increment
-          </button>
-        </main>
-      </body>
-    </html>
-  );
-}
-
-export default App;
-```
-
-The application component executes on the server:
-
-- `useState` manages server-side component state.
-- Event handlers execute on the server after browser events are forwarded.
-- `useEffect` runs in the server React runtime and its cleanup runs when the component is disposed.
-- React commits are reflected in the browser through Host Tree updates.
-
-The application owns the complete HTML document, including `html`, `head` and `body`.
-
-### 3. Start the development server
-
-Add a development script to `package.json`:
-
-```json
-{
-  "scripts": {
-    "dev": "vite"
-  }
-}
-```
-
-Then run:
-
-```bash
-pnpm dev
-```
-
-Open the local URL printed by Vite.
-
-## Client Components
-
-Modules marked with `"use client"` are loaded in the browser instead of being evaluated in the server runtime.
-
-```tsx
-'use client';
-
-import { useState } from 'react';
-
-export default function Counter() {
-  const [count, setCount] = useState(0);
-
-  return (
-    <button type="button" onClick={() => setCount((value) => value + 1)}>
-      Count: {count}
-    </button>
-  );
-}
-```
-
-A Server Component can import and render this component like an ordinary React component.
-
-The current implementation supports default and named exports. Props must be serializable across the server/client boundary. Server-rendered `children` are preserved, but functions and callbacks are not passed across the boundary.
-
-See the [`@react-live-view/vite` documentation](packages/vite/README.md) for details.
-
-## Production
-
-The Vite integration provides separate production builds for the server and browser.
-
-```bash
-pnpm build
-```
-
-For Node.js applications, `@react-live-view/vite/node` exports a `createNodeServerAdapter` that connects the production runtime to an existing Node HTTP server.
-
-The adapter serves generated client assets, injects the browser entry into rendered documents and handles browser WebSocket connections. The host application remains responsible for the HTTP server lifecycle and for routes not handled by React Live View.
-
-See the [production integration guide](packages/vite/README.md#production) for a complete example.
-
-## Current capabilities
-
-- Server-side React rendering using a custom React reconciler.
-- Persistent server-side Host Tree.
-- Server-side React state, effects and event handlers.
-- Browser event forwarding over WebSocket.
-- Incremental Host Tree updates.
-- Full-document HTML rendering.
-- Vite development-server integration.
-- Vite production server and client builds.
-- Node.js production HTTP server adapter.
-- Production client asset serving and Client Component resolution.
-- Session lifecycle and temporary-disconnection retention.
-- Browser reconnection using the existing Session.
-- React Fast Refresh with server-side component state preservation.
-- `"use client"` module boundary with browser-loaded Client Components.
-- Default and named Client Component exports.
-- Browser integration tests using Chromium.
-- Protocol validation and serialization using Effect Schema.
-
-## Current limitations
-
-The framework is still under active development.
-
-Not yet included:
-
-- Synchronized state through `useSyncState`.
-- A framework-level routing and navigation integration.
-- Multiple simultaneous connections per Session.
-- Advanced backpressure and operational safeguards.
-
-## Architecture
-
-React Live View has two runtime environments:
-
-- **Server runtime:** owns Server Components, their React lifecycle, state, effects and event handlers.
-- **Browser runtime:** renders Client Components, maintains the DOM projection and forwards supported user interactions to the server.
-
-The server Host Tree is the source of truth for server-rendered output. React DOM manages browser DOM mutations.
-
-The two runtimes communicate through a versioned JSON protocol over WebSocket.
-
-## Development
-
-This repository is a pnpm monorepo.
-
-```bash
-pnpm install
-pnpm typecheck
-pnpm test
-pnpm build
-```
-
-The runnable demo application is available in `examples/demo`.
-
-## License
-
-MIT
+Daarna is de documentatie op dit punt in lijn met de werkende productie-demo.
