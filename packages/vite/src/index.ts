@@ -69,10 +69,10 @@ const isComponentType = (value: unknown): value is ComponentType => {
 };
 
 /**
- * Creates the React Live View Vite development plugin.
+ * Creates the React Live View Vite plugin.
  *
- * The plugin handles document requests after Vite's own middleware has had
- * the opportunity to serve assets, transformed modules, and HMR requests.
+ * The plugin supports both Vite's development server and its multi-environment
+ * production build.
  *
  * @param options Plugin configuration.
  * @returns A Vite plugin.
@@ -235,8 +235,6 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     }
 
     socketServer.handleUpgrade(request, socket, head, (webSocket) => {
-      // Register the accepted connection with ws so that clients are tracked
-      // and can be closed when the Vite server shuts down.
       socketServer.emit('connection', webSocket, request);
 
       serverInfo('WebSocket connection accepted.', { sessionId });
@@ -302,11 +300,64 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
 
   return {
     name: '@react-live-view/vite',
-    apply: 'serve',
+    sharedDuringBuild: true,
 
-    config: () => ({
-      appType: 'custom',
-    }),
+    config(config, { command }) {
+      if (command === 'serve') {
+        return {
+          appType: 'custom',
+        };
+      }
+
+      return {
+        appType: 'custom',
+        builder: config.builder ?? {},
+        environments: {
+          ssr: {
+            build: {
+              ssr: options.entry,
+              outDir: 'dist/server',
+            },
+          },
+          client: {
+            build: {
+              outDir: 'dist/client',
+              manifest: true,
+              rolldownOptions: {
+                input: virtualClientModuleId,
+              },
+            },
+          },
+        },
+      };
+    },
+
+    buildApp: {
+      order: 'pre',
+
+      async handler(builder) {
+        const serverEnvironment = builder.environments.ssr;
+        const clientEnvironment = builder.environments.client;
+
+        if (serverEnvironment === undefined) {
+          throw new Error('The React Live View production build requires an SSR environment.');
+        }
+
+        if (clientEnvironment === undefined) {
+          throw new Error('The React Live View production build requires a client environment.');
+        }
+
+        // Discover client components while building the server environment.
+        if (!serverEnvironment.isBuilt) {
+          await builder.build(serverEnvironment);
+        }
+
+        // Build the browser registry after discovery has completed.
+        if (!clientEnvironment.isBuilt) {
+          await builder.build(clientEnvironment);
+        }
+      },
+    },
 
     resolveId(id) {
       if (id === virtualClientModuleId) {
@@ -331,6 +382,16 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
         return null;
       }
 
+      if (this.environment.config.isProduction) {
+        return [
+          "import { startBrowserSession } from '@react-live-view/vite/client';",
+          "import { resolveClientComponent } from 'virtual:react-live-view/client-components';",
+          'void startBrowserSession({ clientComponentResolver: resolveClientComponent }).catch((error) => {',
+          "  console.error('[react-live-view] Failed to start browser session.', error);",
+          '});',
+        ].join('\n');
+      }
+
       return [
         `import RefreshRuntime from 'react-refresh/runtime';`,
         `import { resolveClientComponent } from 'virtual:react-live-view/client-components';`,
@@ -349,18 +410,24 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       order: 'pre',
 
       async handler(code, id) {
-        if (this.environment.name === 'client') {
-          return transformClientReactRefreshModule(code, id, this.environment.config);
+        const environment = this.environment;
+
+        if (environment.name === 'client') {
+          if (environment.config.isProduction) {
+            return null;
+          }
+
+          return transformClientReactRefreshModule(code, id, environment.config);
         }
 
-        if (this.environment.name !== 'ssr') {
+        if (environment.name !== 'ssr') {
           return null;
         }
 
         const clientModule = transformClientComponentModule(
           code,
           id,
-          this.environment.config.root,
+          environment.config.root,
           (source, lang) => this.parse(source, { lang }) as unknown as ClientComponentModuleAst,
           (component) => {
             let moduleExports = clientComponentExports.get(component.moduleId);
@@ -379,7 +446,11 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
           return clientModule;
         }
 
-        return transformReactRefreshModule(code, id, this.environment.config);
+        if (environment.config.isProduction) {
+          return null;
+        }
+
+        return transformReactRefreshModule(code, id, environment.config);
       },
     },
 
@@ -420,7 +491,6 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
         void dispose();
       });
 
-      // The returned hook runs after Vite has installed its own middleware.
       return () => {
         server.middlewares.use(
           (request: IncomingMessage, response: ServerResponse, next: (error?: unknown) => void) => {
@@ -437,14 +507,10 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
                 const webResponse = await handler.fetch(webRequest);
                 const html = await webResponse.text();
 
-                // Run Vite's HTML transforms, including the browser client
-                // injection and Vite's development client integration.
                 const transformedHtml = await server.transformIndexHtml(request.url ?? '/', html);
 
                 const headers = new Headers(webResponse.headers);
 
-                // The HTML body changed, so representation-specific headers
-                // from the original response are no longer valid.
                 headers.delete('content-length');
                 headers.delete('content-encoding');
                 headers.delete('etag');
@@ -481,9 +547,6 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
           return;
         }
 
-        // Client component modules are server-side references only. Their
-        // browser modules have their own Fast Refresh boundaries, so an SSR
-        // update must not trigger a full browser reload for these files.
         if (
           modules.length > 0 &&
           modules.every(
@@ -493,7 +556,6 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
           return [];
         }
 
-        // Invalidate changed SSR modules before importing the updated entry.
         const invalidatedModules = new Set<(typeof modules)[number]>();
 
         for (const module of modules) {
@@ -522,31 +584,28 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
             return [];
           }
 
-          // Update the App used by new Sessions before refreshing existing ones.
           await handler.updateApp(loaded.default);
           const refreshed = performReactRefresh();
 
           if (refreshed) {
             serverLifecycle('Application updated through React Fast Refresh.');
           } else {
-            // Changes without a compatible React Refresh update need a reload.
             serverLifecycle('Application updated; reloading browser sessions.');
             server.hot.send({ type: 'full-reload' });
           }
 
-          // We handled this SSR update ourselves.
           return [];
         } catch (error) {
           reportError(error);
-
-          // Keep the existing runtime and Sessions alive if the update fails.
           return [];
         }
       },
     },
 
     async closeBundle() {
-      await dispose();
+      if (documentHandler !== undefined || webSocketServer !== undefined) {
+        await dispose();
+      }
     },
   };
 };
