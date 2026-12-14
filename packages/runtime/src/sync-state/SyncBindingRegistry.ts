@@ -35,6 +35,24 @@ export interface SyncBindingRegistryService {
    * @returns The binding scope, or `None` when the binding is inactive.
    */
   readonly getScope: (id: SyncBindingId) => Effect.Effect<Option.Option<Scope.Closeable>>;
+
+  /**
+   * Retrieves an active binding by identity.
+   *
+   * @param id The identity of the binding.
+   * @returns The active binding, or `None` when it is not registered.
+   */
+  readonly getBinding: (id: SyncBindingId) => Effect.Effect<Option.Option<SyncBindingLifecycle>>;
+
+  /**
+   * Returns all currently active bindings.
+   *
+   * The returned array is a snapshot of registry membership at the time
+   * the effect executes.
+   *
+   * @returns All active bindings.
+   */
+  readonly getBindings: () => Effect.Effect<readonly SyncBindingLifecycle[]>;
 }
 
 interface RegisteredBinding {
@@ -128,10 +146,22 @@ export class SyncBindingRegistry extends Context.Service<SyncBindingRegistry, Sy
         return registered === undefined ? Option.none() : Option.some(registered.scope);
       });
 
+    const getBinding: SyncBindingRegistryService['getBinding'] = (id) =>
+      Effect.map(Ref.get(bindings), (current) => {
+        const registered = current.get(id);
+
+        return registered === undefined ? Option.none() : Option.some(registered.binding);
+      });
+
+    const getBindings: SyncBindingRegistryService['getBindings'] = () =>
+      Effect.map(Ref.get(bindings), (current) => Array.from(current.values(), (registered) => registered.binding));
+
     return SyncBindingRegistry.of({
       activate,
       deactivate,
       getScope,
+      getBinding,
+      getBindings,
     });
   });
 }

@@ -1,9 +1,12 @@
-import { createElement, type ReactNode, useCallback, useSyncExternalStore } from 'react';
+import { createElement, type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
+
 import type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { type ClientComponentResolver, projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
 import type { SyncBindingCommit } from '../sync-state/SyncBinding.js';
+import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
+import type { SyncBindingRegistration } from '../sync-state/SyncBindingRuntimeContext.js';
 import { SyncBindingRuntimeContext } from '../sync-state/SyncBindingRuntimeContext.js';
 import type { HostTreeStore } from './HostTreeStore.js';
 import { createRemoteEventHandler } from './RemoteEventAdapter.js';
@@ -39,6 +42,12 @@ export interface HostTreeViewProps {
 
   /** Receives synchronized state changes after a successful React commit. */
   readonly onSyncStateCommit?: (commit: SyncBindingCommit<unknown>) => void;
+
+  /** Receives a newly activated browser-owned binding. */
+  readonly onSyncBindingRegister?: (registration: SyncBindingRegistration) => void;
+
+  /** Receives an unmounted browser-owned binding identity. */
+  readonly onSyncBindingUnregister?: (id: SyncBindingId) => void;
 }
 
 /**
@@ -60,6 +69,8 @@ export const HostTreeView = ({
   syncBindingRegistry,
   onSyncBindingError,
   onSyncStateCommit,
+  onSyncBindingRegister,
+  onSyncBindingUnregister,
 }: HostTreeViewProps): ReactNode => {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, () => serverSnapshot);
 
@@ -74,6 +85,18 @@ export const HostTreeView = ({
     [onEvent]
   );
 
+  const runtimeValue = useMemo(
+    () => ({
+      role: 'replica' as const,
+      registry: syncBindingRegistry,
+      onCommit: onSyncStateCommit,
+      onRegister: onSyncBindingRegister,
+      onUnregister: onSyncBindingUnregister,
+      onError: onSyncBindingError,
+    }),
+    [syncBindingRegistry, onSyncStateCommit, onSyncBindingRegister, onSyncBindingUnregister, onSyncBindingError]
+  );
+
   const document = projectHostTreeDocument(
     snapshot,
     bootstrapScriptContent,
@@ -84,12 +107,7 @@ export const HostTreeView = ({
   return createElement(
     SyncBindingRuntimeContext.Provider,
     {
-      value: {
-        role: 'replica',
-        registry: syncBindingRegistry,
-        onCommit: onSyncStateCommit,
-        onError: onSyncBindingError,
-      },
+      value: runtimeValue,
     },
     document
   );

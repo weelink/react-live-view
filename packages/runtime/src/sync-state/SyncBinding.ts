@@ -34,6 +34,12 @@ export interface SyncBindingLifecycle {
   /** The opaque identity of this binding. */
   readonly id: SyncBindingId;
 
+  /** Whether this runtime owns the authoritative state. */
+  readonly role: SyncBindingRole;
+
+  /** Returns the current state snapshot. */
+  readonly getSnapshot: () => SyncBindingSnapshot<unknown>;
+
   /** Releases resources owned by this binding. */
   dispose(): void;
 }

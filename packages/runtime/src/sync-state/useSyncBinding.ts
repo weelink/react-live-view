@@ -12,6 +12,9 @@ import { SyncBindingRuntimeContext } from './SyncBindingRuntimeContext.js';
  * of the hook instance. Activation occurs after a successful React commit,
  * and deactivation occurs on unmount.
  *
+ * Owner bindings are announced to the runtime after activation and removed
+ * from the remote runtime when the hook is unmounted.
+ *
  * @typeParam T The type of the synchronized state value.
  * @param initialValue The initial local state value.
  * @returns The binding owned by this hook instance.
@@ -31,7 +34,27 @@ export const useSyncBinding = <T>(initialValue: T): SyncBinding<T> => {
   useLayoutEffect(() => {
     Effect.runSync(runtime.registry.activate(binding));
 
+    if (binding.role === 'owner') {
+      try {
+        runtime.onRegister?.({
+          id: binding.id,
+          role: binding.role,
+          snapshot: binding.getSnapshot(),
+        });
+      } catch (error) {
+        runtime.onError?.(error);
+      }
+    }
+
     return () => {
+      if (binding.role === 'owner') {
+        try {
+          runtime.onUnregister?.(binding.id);
+        } catch (error) {
+          runtime.onError?.(error);
+        }
+      }
+
       const cleanup = runtime.registry.deactivate(binding.id).pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
@@ -46,7 +69,7 @@ export const useSyncBinding = <T>(initialValue: T): SyncBinding<T> => {
 
       Effect.runFork(cleanup);
     };
-  }, [binding, runtime]);
+  }, [binding, runtime.registry, runtime.onRegister, runtime.onUnregister, runtime.onError]);
 
   return binding;
 };
