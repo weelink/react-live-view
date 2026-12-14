@@ -20,7 +20,7 @@ const transform = (code: string) =>
   );
 
 describe('ClientComponentTransform', () => {
-  it('replaces a client module with references for its default and named exports', () => {
+  it('replaces a client module with stable references for its default and named exports', () => {
     const result = transform(`
       "use client";
 
@@ -34,12 +34,13 @@ describe('ClientComponentTransform', () => {
     `);
 
     expect(result).not.toBeNull();
-    expect(result?.code).toContain('/src/Counter.tsx#default');
-    expect(result?.code).toContain('/src/Counter.tsx#Icon');
+    expect(result?.code).toContain('rlv-client:src/Counter.tsx#default');
+    expect(result?.code).toContain('rlv-client:src/Counter.tsx#Icon');
     expect(result?.code).toContain('as default');
     expect(result?.code).toContain('"Icon"');
     expect(result?.code).not.toContain('./side-effect');
     expect(result?.code).not.toContain('function Counter');
+    expect(result?.code).not.toContain('/src/Counter.tsx#');
   });
 
   it('supports exports declared separately from their declarations', () => {
@@ -53,8 +54,8 @@ describe('ClientComponentTransform', () => {
     `);
 
     expect(result).not.toBeNull();
-    expect(result?.code).toContain('/src/Counter.tsx#default');
-    expect(result?.code).toContain('/src/Counter.tsx#Icon');
+    expect(result?.code).toContain('rlv-client:src/Counter.tsx#default');
+    expect(result?.code).toContain('rlv-client:src/Counter.tsx#Icon');
   });
 
   it('ignores type-only exports', () => {
@@ -69,7 +70,7 @@ describe('ClientComponentTransform', () => {
     `);
 
     expect(result).not.toBeNull();
-    expect(result?.code).toContain('/src/Counter.tsx#Counter');
+    expect(result?.code).toContain('rlv-client:src/Counter.tsx#Counter');
     expect(result?.code).not.toContain('CounterProps');
   });
 
@@ -117,15 +118,15 @@ describe('ClientComponentTransform', () => {
 
   it('recognizes use client after another directive', () => {
     const result = transform(`
-    "use strict";
-    "use client";
+      "use strict";
+      "use client";
 
-    export default function Counter() {
-      return null;
-    }
-  `);
+      export default function Counter() {
+        return null;
+      }
+    `);
 
     expect(result).not.toBeNull();
-    expect(result?.code).toContain('/src/Counter.tsx#default');
+    expect(result?.code).toContain('rlv-client:src/Counter.tsx#default');
   });
 });

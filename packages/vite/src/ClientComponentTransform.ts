@@ -200,8 +200,10 @@ const getLanguage = (id: string): ClientComponentModuleLanguage | undefined => {
 /**
  * Replaces a `"use client"` module with server-side component references.
  *
- * The original module is not evaluated in the SSR environment. Its original
- * exports remain available to browser module requests.
+ * The original module is not evaluated in the SSR environment. Component
+ * references use stable, project-relative identifiers that are independent
+ * of the development server URL and can be resolved through a production
+ * manifest.
  *
  * @param code Original module source.
  * @param id Vite module identifier.
@@ -236,11 +238,11 @@ export const transformClientComponentModule = (
   }
 
   const exportNames = collectExportNames(program);
-  const browserModuleUrl = `/${relativePath.split(sep).join('/')}`;
+  const moduleId = relativePath.split(sep).join('/');
 
   const declarations = exportNames.map((name, index) => {
     const localName = `__rlvClientComponent${index}`;
-    const componentId = `${browserModuleUrl}#${name}`;
+    const componentId = `rlv-client:${moduleId}#${name}`;
 
     return `const ${localName} = createClientComponentReference(${JSON.stringify(componentId)});`;
   });

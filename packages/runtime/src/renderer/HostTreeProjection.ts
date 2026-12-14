@@ -210,25 +210,38 @@ const ClientComponentProjection = ({
 };
 
 /**
- * Loads a component export from a Vite browser module.
+ * Loads a component export from a stable client component identifier.
  *
- * The component identifier consists of a browser-resolvable module URL,
- * followed by `#` and the exported component name. The special name
- * `default` selects the default export.
+ * The identifier consists of the `rlv-client:` prefix, a project-relative
+ * module path, and the exported component name. Development currently
+ * resolves the path through Vite's module server. Production resolution
+ * can use the same identifier as a key in its generated manifest.
  *
- * @param componentId The module URL and export name.
+ * @param componentId The stable module identifier and export name.
  * @returns The resolved React component.
  */
 const loadClientComponent = async (componentId: string): Promise<ClientComponentType> => {
-  const separator = componentId.lastIndexOf('#');
+  const prefix = 'rlv-client:';
 
-  if (separator <= 0 || separator === componentId.length - 1) {
+  if (!componentId.startsWith(prefix)) {
     throw new Error(`Invalid client component identifier "${componentId}".`);
   }
 
-  const moduleUrl = componentId.slice(0, separator);
-  const exportName = componentId.slice(separator + 1);
+  const identifier = componentId.slice(prefix.length);
+  const separator = identifier.lastIndexOf('#');
 
+  if (separator <= 0 || separator === identifier.length - 1) {
+    throw new Error(`Invalid client component identifier "${componentId}".`);
+  }
+
+  const modulePath = identifier.slice(0, separator);
+  const exportName = identifier.slice(separator + 1);
+
+  if (modulePath.startsWith('/') || modulePath.split('/').includes('..')) {
+    throw new Error(`Invalid client component module path "${modulePath}".`);
+  }
+
+  const moduleUrl = `/${modulePath}`;
   const loadedModule = (await import(/* @vite-ignore */ moduleUrl)) as Record<string, unknown>;
   const component = loadedModule[exportName];
 

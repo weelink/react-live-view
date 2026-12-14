@@ -70,8 +70,12 @@ describe('Client component integration', () => {
       const bootstrap = JSON.parse(bootstrapElement?.textContent ?? '') as BootstrapPayload;
       const clientComponents = findClientComponents(bootstrap.hostTree.root);
 
-      const defaultComponent = clientComponents.find((node) => node.componentId === '/ClientComponents.tsx#default');
-      const namedComponent = clientComponents.find((node) => node.componentId === '/ClientComponents.tsx#ClientBadge');
+      const defaultComponent = clientComponents.find(
+        (node) => node.componentId === 'rlv-client:ClientComponents.tsx#default'
+      );
+      const namedComponent = clientComponents.find(
+        (node) => node.componentId === 'rlv-client:ClientComponents.tsx#ClientBadge'
+      );
 
       expect(defaultComponent).toBeDefined();
       expect(defaultComponent?.props).toMatchObject({
