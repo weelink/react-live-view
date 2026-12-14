@@ -2,6 +2,7 @@ import type { Effect, Scope } from 'effect';
 
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import type { ReactRenderer } from '../renderer/ReactRenderer.js';
+import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
 import type { SessionConnection, SessionConnectionLease } from './SessionConnection.js';
 import type { SessionId } from './SessionId.js';
 
@@ -9,8 +10,9 @@ import type { SessionId } from './SessionId.js';
  * Represents one isolated application session.
  *
  * A Session owns its persistent React renderer, application state, Host Tree
- * revision and currently attached client connection. Its lifetime is
- * independent of any individual transport connection.
+ * revision, synchronized state bindings and currently attached client
+ * connection. Its lifetime is independent of any individual transport
+ * connection.
  */
 export interface Session {
   /** The unique identifier of this session. */
@@ -19,11 +21,14 @@ export interface Session {
   /** The persistent React renderer owned by this session. */
   readonly renderer: ReactRenderer;
 
+  /** The registry managing synchronized state bindings owned by this Session. */
+  readonly syncBindings: SyncBindingRegistryService;
+
   /**
    * The Effect scope that owns this Session's resources.
    *
-   * Connection fibers are attached to this scope so they are interrupted
-   * automatically when the Session is closed.
+   * Connection fibers and synchronized state binding scopes are attached
+   * to this scope so they are released automatically when the Session closes.
    */
   readonly scope: Scope.Scope;
 

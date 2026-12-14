@@ -1,106 +1,124 @@
-import type { SyncBinding } from './SyncBinding.js';
+import { Context, Effect, Exit, Option, Ref, Scope } from 'effect';
+
 import type { SyncBindingId } from './SyncBindingId.js';
 
 /**
- * Stores the active synchronized state bindings owned by one runtime.
- *
- * The registry is independent of transport connections. A temporary
- * disconnect must not deactivate or dispose its bindings.
+ * Effect service for managing synchronized state binding lifecycles.
  */
-export class SyncBindingRegistry<TBinding extends SyncBinding = SyncBinding> {
-  readonly #bindings = new Map<SyncBindingId, TBinding>();
+export interface SyncBindingRegistryService {
+  /**
+   * Activates a binding and returns its resource scope.
+   *
+   * Activation is idempotent: activating an already active binding returns
+   * its existing scope.
+   *
+   * @param id The identity of the binding to activate.
+   * @returns The scope owned by the binding.
+   */
+  readonly activate: (id: SyncBindingId) => Effect.Effect<Scope.Closeable>;
 
   /**
-   * Activates a binding after its owning React render has committed.
+   * Deactivates a binding and releases its resources.
    *
-   * Activating the same instance more than once is harmless. Activating
-   * another instance with an already active identifier is an error.
+   * Deactivation is idempotent. Unknown or already inactive bindings
+   * are ignored.
    *
-   * @param binding The binding to activate.
+   * @param id The identity of the binding to deactivate.
+   * @returns An effect that closes the binding scope when present.
    */
-  activate(binding: TBinding): void {
-    const existing = this.#bindings.get(binding.id);
-
-    if (existing === binding) {
-      return;
-    }
-
-    if (existing !== undefined) {
-      throw new Error(`A synchronized state binding with ID "${binding.id}" is already active.`);
-    }
-
-    this.#bindings.set(binding.id, binding);
-  }
+  readonly deactivate: (id: SyncBindingId) => Effect.Effect<void>;
 
   /**
-   * Returns an active binding by its identifier.
+   * Retrieves the scope of an active binding.
    *
-   * @param id The binding identifier.
-   * @returns The active binding, or undefined if it is not registered.
+   * @param id The identity of the binding.
+   * @returns The binding scope, or `None` when the binding is inactive.
    */
-  get(id: SyncBindingId): TBinding | undefined {
-    return this.#bindings.get(id);
-  }
+  readonly getScope: (id: SyncBindingId) => Effect.Effect<Option.Option<Scope.Closeable>>;
+}
 
+/**
+ * Manages synchronized state bindings within one Session.
+ *
+ * Each binding owns a child scope of the Session scope. Closing the Session
+ * therefore releases all remaining binding resources automatically.
+ *
+ * @internal
+ */
+export class SyncBindingRegistry extends Context.Service<SyncBindingRegistry, SyncBindingRegistryService>()(
+  '@react-live-view/runtime/SyncBindingRegistry'
+) {
   /**
-   * Checks whether a binding identifier is currently active.
+   * Creates a registry associated with the current Session scope.
    *
-   * @param id The binding identifier.
-   * @returns Whether the registry contains the identifier.
+   * @returns An Effect service whose bindings are children of the current
+   * scope.
    */
-  has(id: SyncBindingId): boolean {
-    return this.#bindings.has(id);
-  }
+  static readonly make: Effect.Effect<SyncBindingRegistryService, never, Scope.Scope> = Effect.gen(function* () {
+    const sessionScope = yield* Scope.Scope;
+    const bindings = yield* Ref.make(new Map<SyncBindingId, Scope.Closeable>());
 
-  /**
-   * Deactivates and disposes a binding.
-   *
-   * The binding is removed before its resources are released. A stale
-   * cleanup for an instance that is no longer registered has no effect.
-   *
-   * @param binding The binding instance to deactivate.
-   * @returns Whether the binding was active and has been deactivated.
-   */
-  deactivate(binding: TBinding): boolean {
-    if (this.#bindings.get(binding.id) !== binding) {
-      return false;
-    }
+    const activate: SyncBindingRegistryService['activate'] = (id) =>
+      Effect.gen(function* () {
+        const bindingScope = yield* Scope.fork(sessionScope);
 
-    this.#bindings.delete(binding.id);
-    binding.dispose();
+        const result = yield* Ref.modify<
+          Map<SyncBindingId, Scope.Closeable>,
+          {
+            readonly scope: Scope.Closeable;
+            readonly registered: boolean;
+          }
+        >(bindings, (current) => {
+          const existing = current.get(id);
 
-    return true;
-  }
+          if (existing !== undefined) {
+            return [{ scope: existing, registered: false }, current] as const;
+          }
 
-  /**
-   * Disposes every active binding and empties the registry.
-   *
-   * All bindings are removed before disposal starts. If one or more
-   * disposals fail, the remaining bindings are still disposed and the
-   * collected failures are reported together.
-   */
-  disposeAll(): void {
-    const bindings = [...this.#bindings.values()];
+          const next = new Map(current);
+          next.set(id, bindingScope);
 
-    this.#bindings.clear();
+          return [{ scope: bindingScope, registered: true }, next] as const;
+        });
 
-    const errors: unknown[] = [];
+        if (!result.registered) {
+          yield* Scope.close(bindingScope, Exit.void);
+        }
 
-    for (const binding of bindings) {
-      try {
-        binding.dispose();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
+        return result.scope;
+      });
 
-    if (errors.length > 0) {
-      throw new AggregateError(errors, 'Failed to dispose synchronized state bindings.');
-    }
-  }
+    const deactivate: SyncBindingRegistryService['deactivate'] = (id) =>
+      Effect.gen(function* () {
+        const bindingScope = yield* Ref.modify(bindings, (current) => {
+          const existing = current.get(id);
 
-  /** The number of currently active bindings. */
-  get size(): number {
-    return this.#bindings.size;
-  }
+          if (existing === undefined) {
+            return [undefined, current] as const;
+          }
+
+          const next = new Map(current);
+          next.delete(id);
+
+          return [existing, next] as const;
+        });
+
+        if (bindingScope !== undefined) {
+          yield* Scope.close(bindingScope, Exit.void);
+        }
+      });
+
+    const getScope: SyncBindingRegistryService['getScope'] = (id) =>
+      Effect.map(Ref.get(bindings), (current) => {
+        const scope = current.get(id);
+
+        return scope === undefined ? Option.none() : Option.some(scope);
+      });
+
+    return SyncBindingRegistry.of({
+      activate,
+      deactivate,
+      getScope,
+    });
+  });
 }

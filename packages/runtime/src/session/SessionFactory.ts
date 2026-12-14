@@ -8,6 +8,7 @@ import { diffHostTreeSnapshots } from '../renderer/HostTreeDiff.js';
 import type { HostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { createReactRenderer } from '../renderer/ReactRenderer.js';
+import { SyncBindingRegistry } from '../sync-state/SyncBindingRegistry.js';
 import type { Session } from './Session.js';
 import type { SessionConnection, SessionConnectionLease, SessionServerMessage } from './SessionConnection.js';
 import { makeSessionConnectionLease } from './SessionConnection.js';
@@ -59,6 +60,7 @@ export class SessionFactory extends Context.Service<
         make: (id) =>
           Effect.gen(function* () {
             const scope = yield* Scope.Scope;
+            const syncBindings = yield* SyncBindingRegistry.make;
 
             let hostRevision = 0;
             let lastSnapshot: HostTreeSnapshot | undefined;
@@ -242,6 +244,7 @@ export class SessionFactory extends Context.Service<
             return {
               id,
               renderer,
+              syncBindings,
               scope,
               attachConnection,
               detachConnection,
@@ -267,7 +270,7 @@ export class SessionFactory extends Context.Service<
 /**
  * Closes a connection without allowing a transport error to escape.
  *
- * @param connection The connection to close.
+ * @param connection The transport adapter to close.
  * @param reportError Reports a failure to close the connection.
  */
 const closeConnection = (connection: SessionConnection, reportError: ErrorReporter): void => {
