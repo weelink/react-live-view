@@ -1,12 +1,208 @@
-Dan ondersteunen we vanaf het begin zowel **default exports als named exports**. Elk geëxporteerd component krijgt een eigen interne componentreferentie, zodat imports aan serverzijde blijven werken zonder de clientmodule daar uit te voeren.
+# React Live View
 
-De `"use client"`-grens blijft daarbij helder: servercomponenten mogen clientcomponenten nesten en server-rendered children meegeven, maar functies en callbacks gaan in deze eerste versie niet over die grens.
+**React Live View** is an experimental server-driven UI framework built on React.
 
-Ik kies dus voor een AST-gebaseerde analyse van de exports, niet voor regex-parsing. Daarmee kunnen we ook `export { Foo as Bar }`, meerdere named exports en default exports correct afhandelen zonder de oorspronkelijke clientmodule aan de serverkant uit te voeren.
+Write ordinary React components and hooks. Server Components execute on the server, where React manages their state, effects, event handlers and lifecycle. The browser displays the resulting UI and forwards user interactions to the server over WebSocket.
 
-De huidige renderer kan de speciale componentreferentie als hostnode opnemen; daarvoor hoeven we de React reconciler zelf niet uit te breiden. De protocolsnapshot krijgt wel een expliciet `client-component`-node type.Ik splits de implementatie in twee stappen:
+Client Components can be introduced explicitly using the `"use client"` directive. This allows applications to combine server-owned UI and state with interactive components running in the browser.
 
-1. **Servergrens:** `"use client"` herkennen, de module-exports AST-gebaseerd omzetten naar interne componentreferenties en die als apart node-type in het Host Tree-protocol serialiseren. Servercode voert de clientmodule daarbij niet uit.
-2. **Browserkant:** de originele module laden, de juiste default of named export koppelen aan de referentie en de clientcomponent renderen met de server-rendered children als `children`.
+The project is inspired by Phoenix LiveView and aims to bring the React component model to server-driven applications.
 
-Ik begin met stap 1. Zo kunnen we eerst de modulegrens en het protocol goed vastleggen, zonder alvast een halve browser-renderer te bouwen.
+> **Experimental:** APIs and protocol details may change. The framework is not yet recommended for production use.
+
+## Packages
+
+| Package                                                                              | Description                                                   |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| [`@react-live-view/runtime`](https://www.npmjs.com/package/@react-live-view/runtime) | Server-side React renderer, Sessions, Host Tree and protocol. |
+| [`@react-live-view/vite`](https://www.npmjs.com/package/@react-live-view/vite)       | Vite development-server integration, browser runtime and HMR. |
+
+## Requirements
+
+- Node.js compatible with Vite 8.
+- React 19.3 or later within the React 19 release line.
+- Vite 8.
+- pnpm, npm or another compatible package manager.
+
+## Installation
+
+Install the packages in your application:
+
+```bash
+pnpm add @react-live-view/runtime @react-live-view/vite react react-dom
+pnpm add -D vite typescript @types/react @types/react-dom
+```
+
+## Getting started
+
+### 1. Configure Vite
+
+Create `vite.config.ts`:
+
+```ts
+import { reactLiveView } from '@react-live-view/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [
+    reactLiveView({
+      entry: './src/App.tsx',
+    }),
+  ],
+});
+```
+
+The `entry` option points to the application component. It must have a default React component export.
+
+### 2. Create your application
+
+Create `src/App.tsx`:
+
+```tsx
+import { useState } from 'react';
+
+function App() {
+  const [count, setCount] = useState(0);
+
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>React Live View</title>
+      </head>
+      <body>
+        <main>
+          <h1>React Live View</h1>
+          <p>Current value: {count}</p>
+
+          <button type="button" onClick={() => setCount((value) => value - 1)}>
+            Decrement
+          </button>
+
+          <button type="button" onClick={() => setCount((value) => value + 1)}>
+            Increment
+          </button>
+        </main>
+      </body>
+    </html>
+  );
+}
+
+export default App;
+```
+
+The application component executes on the server:
+
+- `useState` manages server-side component state.
+- Event handlers execute on the server after browser events are forwarded.
+- `useEffect` runs in the server React runtime and its cleanup runs when the component is disposed.
+- React commits are reflected in the browser through Host Tree updates.
+
+The application owns the complete HTML document, including `html`, `head` and `body`.
+
+### 3. Start the development server
+
+Add a development script to `package.json`:
+
+```json
+{
+  "scripts": {
+    "dev": "vite"
+  }
+}
+```
+
+Then run:
+
+```bash
+pnpm dev
+```
+
+Open the local URL printed by Vite.
+
+## Client Components
+
+Modules marked with `"use client"` are loaded in the browser instead of being evaluated in the server runtime.
+
+```tsx
+'use client';
+
+import { useState } from 'react';
+
+export default function Counter() {
+  const [count, setCount] = useState(0);
+
+  return (
+    <button type="button" onClick={() => setCount((value) => value + 1)}>
+      Count: {count}
+    </button>
+  );
+}
+```
+
+A Server Component can import and render this component like an ordinary React component.
+
+The current implementation supports default and named exports. Props must be serializable across the server/client boundary. Server-rendered `children` are preserved, but functions and callbacks are not passed across the boundary.
+
+See the [`@react-live-view/vite` documentation](packages/vite/README.md) for details.
+
+## Current capabilities
+
+- Server-side React rendering using a custom React reconciler.
+- Persistent server-side Host Tree.
+- Server-side React state, effects and event handlers.
+- Browser event forwarding over WebSocket.
+- Incremental Host Tree updates.
+- Full-document HTML rendering.
+- Vite development-server integration.
+- Session lifecycle and temporary-disconnection retention.
+- Browser reconnection using the existing Session.
+- React Fast Refresh with server-side component state preservation.
+- `"use client"` module boundary with browser-loaded Client Components.
+- Default and named Client Component exports.
+- Browser integration tests using Chromium.
+- Protocol validation and serialization using Effect Schema.
+
+## Current limitations
+
+The framework is still under active development.
+
+Not yet included:
+
+- Production server and client build integration.
+- Production asset and Client Component chunk resolution.
+- Synchronized state through `useSyncState`.
+- A framework-level routing and navigation integration.
+- Multiple simultaneous connections per Session.
+- Advanced backpressure and operational safeguards.
+
+The Vite integration currently targets the development server.
+
+## Architecture
+
+React Live View has two runtime environments:
+
+- **Server runtime:** owns Server Components, their React lifecycle, state, effects and event handlers.
+- **Browser runtime:** renders Client Components, maintains the DOM projection and forwards supported user interactions to the server.
+
+The server Host Tree is the source of truth for server-rendered output. React DOM manages browser DOM mutations.
+
+The two runtimes communicate through a versioned JSON protocol over WebSocket.
+
+## Development
+
+This repository is a pnpm monorepo.
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+The runnable demo application is available in `examples/demo`.
+
+## License
+
+MIT
