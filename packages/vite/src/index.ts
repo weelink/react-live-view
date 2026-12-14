@@ -7,13 +7,20 @@ import type { ComponentType } from 'react';
 import { type HtmlTagDescriptor, isRunnableDevEnvironment, type Plugin, type ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
 import { type ClientComponentModuleAst, transformClientComponentModule } from './ClientComponentTransform.js';
-import { initializeReactRefresh, performReactRefresh, transformReactRefreshModule } from './ReactRefresh.js';
+import {
+  initializeReactRefresh,
+  performReactRefresh,
+  transformClientReactRefreshModule,
+  transformReactRefreshModule,
+} from './ReactRefresh.js';
 import { serverError, serverInfo, serverLifecycle, serverWarn } from './ServerLogger.js';
 import { createWebSocketTransport } from './WebSocketTransport.js';
 
 const virtualClientModuleId = 'virtual:react-live-view/client';
 const resolvedVirtualClientModuleId = `\0${virtualClientModuleId}`;
 const virtualClientModuleUrl = `/@id/__x00__${virtualClientModuleId}`;
+
+const normalizeModuleId = (id: string): string => id.split('?')[0]!.replaceAll('\\', '/');
 
 /**
  * Options for the React Live View Vite plugin.
@@ -69,6 +76,8 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
   let documentHandler: DocumentHandler | undefined;
   let webSocketServer: WebSocketServer | undefined;
   let disposed = false;
+
+  const clientComponentModuleFiles = new Set<string>();
 
   const reportError = (error: unknown): void => {
     serverError('Development server error.', error);
@@ -305,10 +314,15 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       }
 
       return [
-        `import { startBrowserSession } from '@react-live-view/vite/client';`,
-        `void startBrowserSession().catch((error) => {`,
-        `  console.error('%c❌ [react-live-view] %cFailed to start browser session.', 'font-weight: bold; color: #2563eb;', 'color: inherit', error);`,
-        `});`,
+        `import RefreshRuntime from 'react-refresh/runtime';`,
+        `RefreshRuntime.injectIntoGlobalHook(window);`,
+        `window.$RefreshReg$ = () => {};`,
+        `window.$RefreshSig$ = () => (type) => type;`,
+        `void import('@react-live-view/vite/client')`,
+        `  .then(({ startBrowserSession }) => startBrowserSession())`,
+        `  .catch((error) => {`,
+        `    console.error('%c❌ [react-live-view] %cFailed to start browser session.', 'font-weight: bold; color: #2563eb;', 'color: inherit', error);`,
+        `  });`,
       ].join('\n');
     },
 
@@ -316,6 +330,10 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       order: 'pre',
 
       async handler(code, id) {
+        if (this.environment.name === 'client') {
+          return transformClientReactRefreshModule(code, id, this.environment.config);
+        }
+
         if (this.environment.name !== 'ssr') {
           return null;
         }
@@ -328,6 +346,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
         );
 
         if (clientModule !== null) {
+          clientComponentModuleFiles.add(normalizeModuleId(id));
           return clientModule;
         }
 
@@ -431,6 +450,18 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       async handler({ modules, server, timestamp }) {
         if (this.environment.name !== 'ssr' || !isRunnableDevEnvironment(this.environment) || disposed) {
           return;
+        }
+
+        // Client component modules are server-side references only. Their
+        // browser modules have their own Fast Refresh boundaries, so an SSR
+        // update must not trigger a full browser reload for these files.
+        if (
+          modules.length > 0 &&
+          modules.every(
+            (module) => module.file !== null && clientComponentModuleFiles.has(normalizeModuleId(module.file))
+          )
+        ) {
+          return [];
         }
 
         // Invalidate changed SSR modules before importing the updated entry.

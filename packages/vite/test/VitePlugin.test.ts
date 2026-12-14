@@ -279,7 +279,7 @@ describe('React Live View Vite plugin', () => {
     const clientModule = await clientModuleResponse.text();
 
     expect(clientModule).toContain('startBrowserSession');
-    expect(clientModule).toMatch(/from ["'][^"']*client\.js["']/);
+    expect(clientModule).toMatch(/import\(["'][^"']*client\.js["']\)/);
   }, 20_000);
 
   it('leaves public assets and Vite modules to Vite', async () => {

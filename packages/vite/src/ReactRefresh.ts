@@ -40,28 +40,33 @@ export const performReactRefresh = (): boolean => {
   return result !== null && result !== undefined;
 };
 
+type RefreshModuleMode = 'ssr' | 'client';
+
+type RefreshTransformResult = {
+  readonly code: string;
+  readonly map: Awaited<ReturnType<typeof transformWithOxc>>['map'];
+  readonly moduleType: 'js';
+};
+
 /**
- * Transforms an SSR JSX module with React Refresh instrumentation.
+ * Transforms a JSX module with React Refresh instrumentation.
  *
- * The generated registration helpers are appended as function declarations.
- * Their hoisting makes them available to the generated instrumentation without
- * shifting the source-map positions of the original transformed module.
+ * Client modules additionally register their exports as an HMR boundary and
+ * validate subsequent updates before scheduling a React Refresh.
  *
  * @param code The original module source.
  * @param id The Vite module identifier.
  * @param config The resolved Vite configuration.
+ * @param mode Whether the module executes in the SSR or browser environment.
  * @returns The transformed module, or `null` when the module is excluded.
  * @internal
  */
-export const transformReactRefreshModule = async (
+const transformRefreshModule = async (
   code: string,
   id: string,
-  config: ResolvedConfig
-): Promise<{
-  readonly code: string;
-  readonly map: Awaited<ReturnType<typeof transformWithOxc>>['map'];
-  readonly moduleType: 'js';
-} | null> => {
+  config: ResolvedConfig,
+  mode: RefreshModuleMode
+): Promise<RefreshTransformResult | null> => {
   const cleanId = id.split('?')[0] ?? id;
   const normalizedId = cleanId.replaceAll('\\', '/');
 
@@ -118,15 +123,124 @@ export const transformReactRefreshModule = async (
 
   const registrationPrefix = JSON.stringify(`${normalizedId} `);
 
+  const registrationHelpers = [
+    `import RefreshRuntime from 'react-refresh/runtime';`,
+    'function $RefreshReg$(type, id) {',
+    '  console.log("[rlv:refresh-register]", id, type);',
+    `  RefreshRuntime.register(type, ${registrationPrefix} + id);`,
+    '}',
+    'function $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }',
+  ];
+
+  if (mode === 'ssr') {
+    console.log('[rlv:refresh-transform]', mode, id);
+
+    return {
+      code: [result.code, '', ...registrationHelpers].join('\n'),
+      map: result.map,
+      moduleType: 'js',
+    };
+  }
+
+  const moduleId = JSON.stringify(normalizedId);
+
+  const hmrBoundary = [
+    `import * as __rlvCurrentExports from ${JSON.stringify(id)};`,
+    '',
+    'const __rlvIsLikelyComponentType = (type) => {',
+    '  if (typeof type === "function") {',
+    '    if (type.prototype?.isReactComponent) return true;',
+    '    const name = type.displayName || type.name;',
+    '    return typeof name === "string" && /^[A-Z]/.test(name);',
+    '  }',
+    '  return typeof type === "object" && type !== null && typeof type.$$typeof === "symbol";',
+    '};',
+    '',
+    'const __rlvRegisterExports = (exports) => {',
+    '  for (const key of Object.keys(exports)) {',
+    '    if (key === "__esModule") continue;',
+    '    const value = exports[key];',
+    '    if (__rlvIsLikelyComponentType(value)) {',
+    `      RefreshRuntime.register(value, ${moduleId} + " export " + key);`,
+    '    }',
+    '  }',
+    '};',
+    '',
+    'const __rlvValidateBoundary = (previousExports, nextExports) => {',
+    '  for (const key of Object.keys(previousExports)) {',
+    '    if (key !== "__esModule" && !(key in nextExports)) return "Could not Fast Refresh (export removed)";',
+    '  }',
+    '  for (const key of Object.keys(nextExports)) {',
+    '    if (key !== "__esModule" && !(key in previousExports)) return "Could not Fast Refresh (new export)";',
+    '  }',
+    '  let hasExports = false;',
+    '  for (const key of Object.keys(nextExports)) {',
+    '    if (key === "__esModule") continue;',
+    '    hasExports = true;',
+    '    const value = nextExports[key];',
+    '    if (!__rlvIsLikelyComponentType(value) && previousExports[key] !== value) {',
+    '      return `Could not Fast Refresh ("${key}" export is incompatible)`;',
+    '    }',
+    '  }',
+    '  return hasExports ? undefined : "Could not Fast Refresh (module has no exports)";',
+    '};',
+    '',
+
+    'if (import.meta.hot) {',
+    '  const __rlvPreviousExports = Object.assign({}, __rlvCurrentExports);',
+    '  __rlvRegisterExports(__rlvPreviousExports);',
+    '  import.meta.hot.accept((nextExports) => {',
+    '    console.log("[rlv:refresh-accept]", nextExports);',
+    '    if (!nextExports) return;',
+    '    const invalidateMessage = __rlvValidateBoundary(__rlvPreviousExports, nextExports);',
+    '    if (invalidateMessage) {',
+    '      import.meta.hot.invalidate(invalidateMessage);',
+    '      return;',
+    '    }',
+    '    console.log("[rlv:refresh-boundary]", invalidateMessage);',
+    '    queueMicrotask(() => {',
+    '      console.log("[rlv:refresh-perform]", RefreshRuntime.performReactRefresh());',
+    '    });',
+    '  });',
+    '}',
+  ];
+
+  console.log('[rlv:refresh-transform]', mode, id);
+
   return {
-    code: [
-      result.code,
-      '',
-      `import RefreshRuntime from 'react-refresh/runtime';`,
-      `function $RefreshReg$(type, id) { RefreshRuntime.register(type, ${registrationPrefix} + id); }`,
-      'function $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }',
-    ].join('\n'),
+    code: [result.code, '', ...registrationHelpers, '', ...hmrBoundary].join('\n'),
     map: result.map,
     moduleType: 'js',
   };
 };
+
+/**
+ * Transforms an SSR JSX module with React Refresh instrumentation.
+ *
+ * @param code The original module source.
+ * @param id The Vite module identifier.
+ * @param config The resolved Vite configuration.
+ * @returns The transformed module, or `null` when the module is excluded.
+ * @internal
+ */
+export const transformReactRefreshModule = (
+  code: string,
+  id: string,
+  config: ResolvedConfig
+): Promise<RefreshTransformResult | null> => transformRefreshModule(code, id, config, 'ssr');
+
+/**
+ * Transforms a browser JSX module with React Refresh instrumentation and HMR
+ * boundary validation.
+ *
+ * @param code The original module source.
+ * @param id The Vite module identifier.
+ * @param config The resolved Vite configuration.
+ * @returns The transformed module, or `null` when the module is excluded.
+ * @internal
+ */
+export const transformClientReactRefreshModule = (
+  code: string,
+  id: string,
+  config: ResolvedConfig
+): Promise<RefreshTransformResult | null> => transformRefreshModule(code, id, config, 'client');
