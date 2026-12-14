@@ -2,7 +2,7 @@
 
 **React Live View** is an experimental server-driven UI framework built on React.
 
-Write ordinary React components and hooks. Server Components execute on the server, where React manages their state, effects, event handlers and lifecycle. The browser displays the resulting UI and forwards user interactions to the server over WebSocket.
+Write ordinary React components and hooks. Server components execute server-side by default, where React manages their state, effects, event handlers and lifecycle. The browser displays the resulting UI and forwards user interactions to the server over WebSocket.
 
 Client Components can be introduced explicitly using the `"use client"` directive. This allows applications to combine server-owned UI and state with interactive components running in the browser.
 
@@ -12,10 +12,10 @@ The project is inspired by Phoenix LiveView and aims to bring the React componen
 
 ## Packages
 
-| Package                                                                              | Description                                                   |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| [`@react-live-view/runtime`](https://www.npmjs.com/package/@react-live-view/runtime) | Server-side React renderer, Sessions, Host Tree and protocol. |
-| [`@react-live-view/vite`](https://www.npmjs.com/package/@react-live-view/vite)       | Vite development-server integration, browser runtime and HMR. |
+| Package                                                                              | Description                                                           |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| [`@react-live-view/runtime`](https://www.npmjs.com/package/@react-live-view/runtime) | Server-side React renderer, Sessions, Host Tree and protocol.         |
+| [`@react-live-view/vite`](https://www.npmjs.com/package/@react-live-view/vite)       | Vite development and production integration, browser runtime and HMR. |
 
 ## Requirements
 
@@ -147,6 +147,20 @@ The current implementation supports default and named exports. Props must be ser
 
 See the [`@react-live-view/vite` documentation](packages/vite/README.md) for details.
 
+## Production
+
+The Vite integration provides separate production builds for the server and browser.
+
+```bash
+pnpm build
+```
+
+For Node.js applications, `@react-live-view/vite/node` exports a `createNodeServerAdapter` that connects the production runtime to an existing Node HTTP server.
+
+The adapter serves generated client assets, injects the browser entry into rendered documents and handles browser WebSocket connections. The host application remains responsible for the HTTP server lifecycle and for routes not handled by React Live View.
+
+See the [production integration guide](packages/vite/README.md#production) for a complete example.
+
 ## Current capabilities
 
 - Server-side React rendering using a custom React reconciler.
@@ -156,6 +170,9 @@ See the [`@react-live-view/vite` documentation](packages/vite/README.md) for det
 - Incremental Host Tree updates.
 - Full-document HTML rendering.
 - Vite development-server integration.
+- Vite production server and client builds.
+- Node.js production HTTP server adapter.
+- Production client asset serving and Client Component resolution.
 - Session lifecycle and temporary-disconnection retention.
 - Browser reconnection using the existing Session.
 - React Fast Refresh with server-side component state preservation.
@@ -170,14 +187,10 @@ The framework is still under active development.
 
 Not yet included:
 
-- Production server and client build integration.
-- Production asset and Client Component chunk resolution.
 - Synchronized state through `useSyncState`.
 - A framework-level routing and navigation integration.
 - Multiple simultaneous connections per Session.
 - Advanced backpressure and operational safeguards.
-
-The Vite integration currently targets the development server.
 
 ## Architecture
 

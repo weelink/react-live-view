@@ -10,7 +10,13 @@ interface ReactRefreshRuntime {
 }
 
 const require = createRequire(import.meta.url);
-const refreshRuntime = require('react-refresh/runtime') as ReactRefreshRuntime;
+
+let refreshRuntime: ReactRefreshRuntime | undefined;
+
+const getRefreshRuntime = (): ReactRefreshRuntime => {
+  refreshRuntime ??= require('react-refresh/runtime') as ReactRefreshRuntime;
+  return refreshRuntime;
+};
 
 let initialized = false;
 
@@ -24,7 +30,7 @@ export const initializeReactRefresh = (): void => {
     return;
   }
 
-  refreshRuntime.injectIntoGlobalHook(globalThis);
+  getRefreshRuntime().injectIntoGlobalHook(globalThis);
   initialized = true;
 };
 
@@ -35,7 +41,7 @@ export const initializeReactRefresh = (): void => {
  * @internal
  */
 export const performReactRefresh = (): boolean => {
-  const result = refreshRuntime.performReactRefresh();
+  const result = getRefreshRuntime().performReactRefresh();
 
   return result !== null && result !== undefined;
 };
