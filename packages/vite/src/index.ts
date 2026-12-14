@@ -6,6 +6,7 @@ import { createDocumentHandler, type DocumentHandler } from '@react-live-view/ru
 import type { ComponentType } from 'react';
 import { type HtmlTagDescriptor, isRunnableDevEnvironment, type Plugin, type ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
+import { type ClientComponentModuleAst, transformClientComponentModule } from './ClientComponentTransform.js';
 import { initializeReactRefresh, performReactRefresh, transformReactRefreshModule } from './ReactRefresh.js';
 import { serverError, serverInfo, serverLifecycle, serverWarn } from './ServerLogger.js';
 import { createWebSocketTransport } from './WebSocketTransport.js';
@@ -317,6 +318,17 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       async handler(code, id) {
         if (this.environment.name !== 'ssr') {
           return null;
+        }
+
+        const clientModule = transformClientComponentModule(
+          code,
+          id,
+          this.environment.config.root,
+          (source, lang) => this.parse(source, { lang }) as unknown as ClientComponentModuleAst
+        );
+
+        if (clientModule !== null) {
+          return clientModule;
         }
 
         return transformReactRefreshModule(code, id, this.environment.config);
