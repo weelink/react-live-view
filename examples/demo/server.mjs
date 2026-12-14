@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { createNodeServerAdapter } from '@react-live-view/vite/node';
 
 const root = import.meta.dirname;
-
 const server = createServer();
 
 const adapter = await createNodeServerAdapter({
@@ -20,7 +19,7 @@ server.on('request', (request, response) => {
   void adapter
     .handleRequest(request, response)
     .then((handled) => {
-      if (!handled && !response.writableEnded) {
+      if (!handled && !response.writableEnded && !response.destroyed) {
         response.writeHead(404, {
           'content-type': 'text/plain; charset=utf-8',
         });
@@ -30,11 +29,18 @@ server.on('request', (request, response) => {
     .catch((error) => {
       console.error('Request handling failed:', error);
 
-      if (!response.headersSent) {
-        response.writeHead(500);
+      if (response.destroyed || response.writableEnded) {
+        return;
       }
 
-      response.end('Internal Server Error');
+      if (!response.headersSent) {
+        response.writeHead(500, {
+          'content-type': 'text/plain; charset=utf-8',
+        });
+        response.end('Internal Server Error');
+      } else {
+        response.destroy();
+      }
     });
 });
 
@@ -45,32 +51,39 @@ server.listen(port, host, () => {
   console.info(`React Live View listening on http://${host}:${port}`);
 });
 
-let shuttingDown = false;
+let shutdownPromise;
 
-const shutdown = async () => {
-  if (shuttingDown) {
-    return;
+const shutdown = () => {
+  if (shutdownPromise !== undefined) {
+    return shutdownPromise;
   }
 
-  shuttingDown = true;
-
-  await adapter.dispose();
-
-  await new Promise((resolveClose, rejectClose) => {
-    server.close((error) => {
-      if (error) {
-        rejectClose(error);
-      } else {
-        resolveClose();
-      }
+  shutdownPromise = (async () => {
+    // Stop accepting new connections while existing resources are cleaned up.
+    const closeServer = new Promise((resolveClose, rejectClose) => {
+      server.close((error) => {
+        if (error) {
+          rejectClose(error);
+        } else {
+          resolveClose();
+        }
+      });
     });
+
+    await Promise.all([adapter.dispose(), closeServer]);
+  })();
+
+  return shutdownPromise;
+};
+
+const handleSignal = (signal) => {
+  console.info(`Received ${signal}, shutting down...`);
+
+  void shutdown().catch((error) => {
+    console.error('Shutdown failed:', error);
+    process.exitCode = 1;
   });
 };
 
-process.once('SIGINT', () => {
-  void shutdown();
-});
-
-process.once('SIGTERM', () => {
-  void shutdown();
-});
+process.once('SIGINT', () => handleSignal('SIGINT'));
+process.once('SIGTERM', () => handleSignal('SIGTERM'));

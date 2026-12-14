@@ -374,6 +374,7 @@ const toWebRequest = (request: IncomingMessage): Request => {
 };
 
 const sendWebResponse = async (response: Response, target: ServerResponse): Promise<void> => {
+  const body = Buffer.from(await response.arrayBuffer());
   const headers: Record<string, string> = {};
 
   response.headers.forEach((value, name) => {
@@ -381,7 +382,7 @@ const sendWebResponse = async (response: Response, target: ServerResponse): Prom
   });
 
   target.writeHead(response.status, headers);
-  target.end(Buffer.from(await response.arrayBuffer()));
+  target.end(body);
 };
 
 const isDocumentRequest = (request: IncomingMessage): boolean => {
@@ -620,12 +621,18 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
     } catch (error) {
       reportError(error);
 
-      if (!response.headersSent) {
-        response.writeHead(500, {
-          'content-type': 'text/plain; charset=utf-8',
-        });
+      if (response.destroyed || response.writableEnded) {
+        return true;
       }
 
+      if (response.headersSent) {
+        response.destroy();
+        return true;
+      }
+
+      response.writeHead(500, {
+        'content-type': 'text/plain; charset=utf-8',
+      });
       response.end('Internal Server Error');
     }
 
