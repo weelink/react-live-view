@@ -320,6 +320,7 @@ const rejectUpgrade = (socket: Duplex, status: number, message: string): void =>
 const isSameOrigin = (request: IncomingMessage): boolean => {
   const origin = request.headers.origin;
 
+  // Non-browser clients may omit the Origin header.
   if (origin === undefined) {
     return true;
   }
@@ -331,7 +332,22 @@ const isSameOrigin = (request: IncomingMessage): boolean => {
   }
 
   try {
-    return new URL(origin).host === host;
+    const protocol = request.socket instanceof TLSSocket ? 'https:' : 'http:';
+    const expectedOrigin = new URL(`${protocol}//${host}`).origin;
+    const parsedOrigin = new URL(origin);
+
+    // An Origin header must contain only a serialized origin.
+    if (
+      parsedOrigin.username !== '' ||
+      parsedOrigin.password !== '' ||
+      parsedOrigin.pathname !== '/' ||
+      parsedOrigin.search !== '' ||
+      parsedOrigin.hash !== ''
+    ) {
+      return false;
+    }
+
+    return parsedOrigin.origin === expectedOrigin;
   } catch {
     return false;
   }

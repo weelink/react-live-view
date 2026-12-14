@@ -1,5 +1,5 @@
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +45,28 @@ const waitForOpen = (socket: WebSocket): Promise<void> =>
     };
 
     socket.once('open', onOpen);
+    socket.once('error', onError);
+  });
+
+const waitForUpgradeRejection = (socket: WebSocket): Promise<number> =>
+  new Promise((resolveStatus, reject) => {
+    const onUnexpectedResponse = (_request: IncomingMessage, response: import('node:http').IncomingMessage): void => {
+      cleanup();
+      response.resume();
+      resolveStatus(response.statusCode ?? 0);
+    };
+
+    const onError = (error: Error): void => {
+      cleanup();
+      reject(error);
+    };
+
+    const cleanup = (): void => {
+      socket.off('unexpected-response', onUnexpectedResponse);
+      socket.off('error', onError);
+    };
+
+    socket.once('unexpected-response', onUnexpectedResponse);
     socket.once('error', onError);
   });
 
@@ -149,6 +171,15 @@ describe('Node production server adapter', () => {
 
     const address = server.address() as AddressInfo;
     const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const rejectedSocket = new WebSocket(`ws://127.0.0.1:${address.port}/__rlv/ws?sessionId=invalid`, {
+      headers: {
+        // Same host, but a different protocol: this is not the same origin.
+        Origin: `https://127.0.0.1:${address.port}`,
+      },
+    });
+
+    expect(await waitForUpgradeRejection(rejectedSocket)).toBe(403);
 
     let socket: WebSocket | undefined;
 
