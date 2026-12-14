@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from 'react';
 import ReactReconciler from 'react-reconciler';
 import type { RemoteEventPayload } from '../protocol/RemoteEventSchema.js';
+import type { SyncBindingCommit } from '../sync-state/SyncBinding.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
 import { SyncBindingRuntimeContext } from '../sync-state/SyncBindingRuntimeContext.js';
 import type { HostChildInstance, HostContainer, HostElementInstance, HostTextInstance } from './HostInstance.js';
@@ -46,6 +47,9 @@ export interface ReactRendererOptions {
 
   /** The Session-owned registry for synchronized state bindings. */
   readonly syncBindingRegistry?: SyncBindingRegistryService;
+
+  /** Receives synchronized state changes after a successful React commit. */
+  readonly onSyncStateCommit?: (commit: SyncBindingCommit<unknown>) => void;
 }
 
 /**
@@ -170,7 +174,9 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
     options.syncBindingRegistry === undefined
       ? undefined
       : {
+          role: 'owner' as const,
           registry: options.syncBindingRegistry,
+          onCommit: options.onSyncStateCommit,
           onError: options.onError,
         };
 

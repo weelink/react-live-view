@@ -16,7 +16,7 @@ describe('SyncBindingId', () => {
 
 describe('SyncBinding', () => {
   it('stores its initial value at revision zero', () => {
-    const binding = new SyncBinding(makeSyncBindingId(), 42);
+    const binding = new SyncBinding(makeSyncBindingId(), 42, 'owner');
 
     expect(binding.getSnapshot()).toEqual({
       value: 42,
@@ -24,35 +24,30 @@ describe('SyncBinding', () => {
     });
   });
 
-  it('notifies subscribers when a new snapshot is published', () => {
-    const binding = new SyncBinding(makeSyncBindingId(), 0);
+  it('notifies subscribers when its value changes', () => {
+    const binding = new SyncBinding(makeSyncBindingId(), 0, 'owner');
     let notifications = 0;
 
     const unsubscribe = binding.subscribe(() => {
       notifications += 1;
     });
 
-    const nextSnapshot = {
+    binding.updateValue(() => 1);
+
+    expect(binding.getSnapshot()).toEqual({
       value: 1,
-      revision: 1,
-    };
-
-    binding.setSnapshot(nextSnapshot);
-
-    expect(binding.getSnapshot()).toBe(nextSnapshot);
+      revision: 0,
+    });
     expect(notifications).toBe(1);
 
     unsubscribe();
-    binding.setSnapshot({
-      value: 2,
-      revision: 2,
-    });
+    binding.updateValue(() => 2);
 
     expect(notifications).toBe(1);
   });
 
   it('does not notify subscribers after disposal', () => {
-    const binding = new SyncBinding(makeSyncBindingId(), 0);
+    const binding = new SyncBinding(makeSyncBindingId(), 0, 'owner');
     let notifications = 0;
 
     binding.subscribe(() => {
@@ -60,10 +55,7 @@ describe('SyncBinding', () => {
     });
 
     binding.dispose();
-    binding.setSnapshot({
-      value: 1,
-      revision: 1,
-    });
+    binding.updateValue(() => 1);
 
     expect(binding.isDisposed).toBe(true);
     expect(notifications).toBe(0);
@@ -74,7 +66,7 @@ describe('SyncBinding', () => {
   });
 
   it('disposes idempotently', () => {
-    const binding = new SyncBinding(makeSyncBindingId(), 0);
+    const binding = new SyncBinding(makeSyncBindingId(), 0, 'owner');
 
     binding.dispose();
     binding.dispose();
@@ -88,7 +80,7 @@ describe('SyncBindingRegistry', () => {
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
-        const binding = new SyncBinding(makeSyncBindingId(), 0);
+        const binding = new SyncBinding(makeSyncBindingId(), 0, 'owner');
 
         const scope = yield* registry.activate(binding);
         const registeredScope = yield* registry.getScope(binding.id);
@@ -112,7 +104,7 @@ describe('SyncBindingRegistry', () => {
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
-        const binding = new SyncBinding(makeSyncBindingId(), 0);
+        const binding = new SyncBinding(makeSyncBindingId(), 0, 'owner');
 
         const first = yield* registry.activate(binding);
         const second = yield* registry.activate(binding);
@@ -131,7 +123,7 @@ describe('SyncBindingRegistry', () => {
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
-        const binding = new SyncBinding(makeSyncBindingId(), 0);
+        const binding = new SyncBinding(makeSyncBindingId(), 0, 'owner');
 
         yield* registry.activate(binding);
         yield* registry.deactivate(binding.id);
@@ -154,7 +146,7 @@ describe('SyncBindingRegistry', () => {
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
-        const binding = new SyncBinding(makeSyncBindingId(), 0);
+        const binding = new SyncBinding(makeSyncBindingId(), 0, 'owner');
 
         const scope = yield* registry.activate(binding);
 
@@ -183,7 +175,7 @@ describe('SyncBindingRegistry', () => {
 
         yield* registry.deactivate(id);
 
-        const binding = new SyncBinding(id, 0);
+        const binding = new SyncBinding(id, 0, 'owner');
 
         yield* registry.activate(binding);
         yield* registry.deactivate(id);
@@ -207,7 +199,7 @@ describe('SyncBindingRegistry', () => {
         const registry = yield* SyncBindingRegistry.make;
 
         for (let index = 0; index < 3; index += 1) {
-          const binding = new SyncBinding(makeSyncBindingId(), index);
+          const binding = new SyncBinding(makeSyncBindingId(), index, 'owner');
           bindings.push(binding);
 
           yield* registry.activate(binding);

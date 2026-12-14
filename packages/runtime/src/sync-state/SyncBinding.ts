@@ -1,15 +1,30 @@
 import type { SyncBindingId } from './SyncBindingId.js';
 
+/** Identifies the runtime role of a synchronized state binding. */
+export type SyncBindingRole = 'owner' | 'replica';
+
 /**
  * An immutable snapshot of the state currently held by a synchronization
  * binding.
  */
 export interface SyncBindingSnapshot<T> {
-  /** The current state value. */
+  /** The current state value, including an optimistic value on replicas. */
   readonly value: T;
 
-  /** The authoritative revision associated with this value. */
+  /** The latest authoritative revision known to this binding. */
   readonly revision: number;
+}
+
+/** A committed local state change ready for synchronization. */
+export interface SyncBindingCommit<T> {
+  /** The identity of the changed binding. */
+  readonly id: SyncBindingId;
+
+  /** The runtime role of the binding. */
+  readonly role: SyncBindingRole;
+
+  /** The committed state snapshot. */
+  readonly snapshot: SyncBindingSnapshot<T>;
 }
 
 /**
@@ -19,19 +34,15 @@ export interface SyncBindingLifecycle {
   /** The opaque identity of this binding. */
   readonly id: SyncBindingId;
 
-  /**
-   * Releases resources owned by this binding.
-   *
-   * Implementations must make this operation idempotent.
-   */
+  /** Releases resources owned by this binding. */
   dispose(): void;
 }
 
 /**
  * A synchronous external state store for one synchronized state binding.
  *
- * React reads snapshots synchronously, while the Session-owned Effect scope
- * controls when the binding is activated and disposed.
+ * React reads snapshots synchronously. Local changes become synchronization
+ * changes only when commit() is called after a successful React commit.
  *
  * @typeParam T The type of the synchronized state value.
  *
@@ -39,30 +50,32 @@ export interface SyncBindingLifecycle {
  */
 export class SyncBinding<T> implements SyncBindingLifecycle {
   readonly id: SyncBindingId;
+  readonly role: SyncBindingRole;
 
   private snapshot: SyncBindingSnapshot<T>;
+  private committedValue: T;
   private readonly listeners = new Set<() => void>();
   private disposed = false;
 
   /**
-   * Creates a binding with its initial state.
+   * Creates a binding with its initial state and runtime role.
    *
    * @param id The stable identity assigned to this binding.
    * @param initialValue The initial local state value.
+   * @param role Whether this runtime owns the authoritative state.
    */
-  constructor(id: SyncBindingId, initialValue: T) {
+  constructor(id: SyncBindingId, initialValue: T, role: SyncBindingRole) {
     this.id = id;
+    this.role = role;
     this.snapshot = {
       value: initialValue,
       revision: 0,
     };
+    this.committedValue = initialValue;
   }
 
   /**
    * Returns the current immutable state snapshot.
-   *
-   * The returned object remains referentially stable until the snapshot
-   * changes.
    *
    * @returns The current snapshot.
    */
@@ -87,28 +100,10 @@ export class SyncBinding<T> implements SyncBindingLifecycle {
   };
 
   /**
-   * Replaces the current snapshot and notifies subscribers.
+   * Updates the local value while preserving its authoritative revision.
    *
-   * The synchronization layer is responsible for validating revisions
-   * and determining whether an update is authoritative.
-   *
-   * @param snapshot The next snapshot.
-   */
-  readonly setSnapshot = (snapshot: SyncBindingSnapshot<T>): void => {
-    if (this.disposed || Object.is(this.snapshot, snapshot)) {
-      return;
-    }
-
-    this.snapshot = snapshot;
-
-    for (const listener of this.listeners) {
-      listener();
-    }
-  };
-
-  /**
-   * Updates the local value while preserving its current authoritative
-   * revision.
+   * The update is not synchronized until commit() is called after React
+   * successfully commits the resulting render.
    *
    * @param update Calculates the next value from the current value.
    */
@@ -117,23 +112,106 @@ export class SyncBinding<T> implements SyncBindingLifecycle {
       return;
     }
 
-    const current = this.snapshot;
-    const value = update(current.value);
+    const value = update(this.snapshot.value);
 
-    if (Object.is(current.value, value)) {
+    if (Object.is(this.snapshot.value, value)) {
       return;
     }
 
-    this.setSnapshot({
+    this.replaceSnapshot({
       value,
-      revision: current.revision,
+      revision: this.snapshot.revision,
     });
+  };
+
+  /**
+   * Marks the current local value as committed by React.
+   *
+   * Owner commits advance the authoritative revision. Replica commits retain
+   * the last authoritative revision and produce a proposal for the owner.
+   *
+   * Repeated calls without a new local value do nothing.
+   *
+   * @returns The synchronization change, or undefined when nothing changed.
+   */
+  readonly commit = (): SyncBindingCommit<T> | undefined => {
+    if (this.disposed || Object.is(this.snapshot.value, this.committedValue)) {
+      return undefined;
+    }
+
+    this.committedValue = this.snapshot.value;
+
+    if (this.role === 'owner') {
+      this.replaceSnapshot({
+        value: this.snapshot.value,
+        revision: this.snapshot.revision + 1,
+      });
+    }
+
+    return {
+      id: this.id,
+      role: this.role,
+      snapshot: this.snapshot,
+    };
+  };
+
+  /**
+   * Applies a proposal received by the authoritative owner.
+   *
+   * A proposal is accepted only when its base revision is newer than the
+   * current authoritative revision. The current authoritative snapshot is
+   * returned even when the proposal is stale.
+   *
+   * @param revision The authoritative revision on which the proposal is based.
+   * @param value The proposed complete state value.
+   * @returns The current authoritative snapshot.
+   */
+  readonly applyProposal = (revision: number, value: T): SyncBindingSnapshot<T> => {
+    if (this.disposed || this.role !== 'owner') {
+      return this.snapshot;
+    }
+
+    if (revision > this.snapshot.revision) {
+      this.replaceSnapshot({
+        value,
+        revision: this.snapshot.revision + 1,
+      });
+    }
+
+    this.committedValue = this.snapshot.value;
+
+    return this.snapshot;
+  };
+
+  /**
+   * Applies an authoritative publication received by a replica.
+   *
+   * Publications older than the last known authoritative revision are
+   * ignored. Accepted publications replace any optimistic local value.
+   *
+   * @param revision The authoritative publication revision.
+   * @param value The authoritative complete state value.
+   * @returns Whether the publication was accepted.
+   */
+  readonly applyPublication = (revision: number, value: T): boolean => {
+    if (this.disposed || this.role !== 'replica' || revision < this.snapshot.revision) {
+      return false;
+    }
+
+    this.committedValue = value;
+
+    this.replaceSnapshot({
+      value,
+      revision,
+    });
+
+    return true;
   };
 
   /**
    * Indicates whether this binding has been disposed.
    *
-   * @returns Whether the binding has been disposed.
+   * @returns Whether this binding has been disposed.
    */
   get isDisposed(): boolean {
     return this.disposed;
@@ -151,5 +229,17 @@ export class SyncBinding<T> implements SyncBindingLifecycle {
 
     this.disposed = true;
     this.listeners.clear();
+  }
+
+  private replaceSnapshot(snapshot: SyncBindingSnapshot<T>): void {
+    if (Object.is(this.snapshot.value, snapshot.value) && this.snapshot.revision === snapshot.revision) {
+      return;
+    }
+
+    this.snapshot = snapshot;
+
+    for (const listener of this.listeners) {
+      listener();
+    }
   }
 }

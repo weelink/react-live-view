@@ -1,5 +1,6 @@
 import { Effect } from 'effect';
 import { useContext, useLayoutEffect, useState } from 'react';
+
 import { SyncBinding } from './SyncBinding.js';
 import { makeSyncBindingId } from './SyncBindingId.js';
 import { SyncBindingRuntimeContext } from './SyncBindingRuntimeContext.js';
@@ -25,7 +26,7 @@ export const useSyncBinding = <T>(initialValue: T): SyncBinding<T> => {
     throw new Error('useSyncBinding must be used inside a synchronized runtime.');
   }
 
-  const [binding] = useState(() => new SyncBinding(makeSyncBindingId(), initialValue));
+  const [binding] = useState(() => new SyncBinding(makeSyncBindingId(), initialValue, runtime.role));
 
   useLayoutEffect(() => {
     Effect.runSync(runtime.registry.activate(binding));

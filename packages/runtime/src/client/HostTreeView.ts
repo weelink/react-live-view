@@ -1,8 +1,8 @@
 import { createElement, type ReactNode, useCallback, useSyncExternalStore } from 'react';
-
 import type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import { type ClientComponentResolver, projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
+import type { SyncBindingCommit } from '../sync-state/SyncBinding.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
 import { SyncBindingRuntimeContext } from '../sync-state/SyncBindingRuntimeContext.js';
 import type { HostTreeStore } from './HostTreeStore.js';
@@ -36,6 +36,9 @@ export interface HostTreeViewProps {
 
   /** Reports errors encountered while releasing synchronized bindings. */
   readonly onSyncBindingError?: (error: unknown) => void;
+
+  /** Receives synchronized state changes after a successful React commit. */
+  readonly onSyncStateCommit?: (commit: SyncBindingCommit<unknown>) => void;
 }
 
 /**
@@ -56,6 +59,7 @@ export const HostTreeView = ({
   clientComponentResolver,
   syncBindingRegistry,
   onSyncBindingError,
+  onSyncStateCommit,
 }: HostTreeViewProps): ReactNode => {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, () => serverSnapshot);
 
@@ -81,7 +85,9 @@ export const HostTreeView = ({
     SyncBindingRuntimeContext.Provider,
     {
       value: {
+        role: 'replica',
         registry: syncBindingRegistry,
+        onCommit: onSyncStateCommit,
         onError: onSyncBindingError,
       },
     },

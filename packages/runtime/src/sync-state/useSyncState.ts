@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { useCallback, useSyncExternalStore } from 'react';
-
+import { useCallback, useContext, useLayoutEffect, useSyncExternalStore } from 'react';
+import { SyncBindingRuntimeContext } from './SyncBindingRuntimeContext.js';
 import { useSyncBinding } from './useSyncBinding.js';
 
 /**
@@ -25,6 +25,12 @@ import { useSyncBinding } from './useSyncBinding.js';
  * ```
  */
 export const useSyncState = <T>(initialValue: T): [T, Dispatch<SetStateAction<T>>] => {
+  const runtime = useContext(SyncBindingRuntimeContext);
+
+  if (runtime === undefined) {
+    throw new Error('useSyncState must be used within a SyncBindingRuntimeContext provider.');
+  }
+
   const binding = useSyncBinding(initialValue);
 
   const snapshot = useSyncExternalStore(binding.subscribe, binding.getSnapshot, binding.getSnapshot);
@@ -37,6 +43,20 @@ export const useSyncState = <T>(initialValue: T): [T, Dispatch<SetStateAction<T>
     },
     [binding]
   );
+
+  useLayoutEffect(() => {
+    const commit = binding.commit();
+
+    if (commit === undefined) {
+      return;
+    }
+
+    try {
+      runtime.onCommit?.(commit);
+    } catch (error) {
+      runtime.onError?.(error);
+    }
+  });
 
   return [snapshot.value, setValue];
 };
