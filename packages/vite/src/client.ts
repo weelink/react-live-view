@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   validateHostTreeSnapshot,
 } from '@react-live-view/runtime/client';
+import { Effect, Exit, Scope } from 'effect';
 import { createElement } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 
@@ -131,19 +132,27 @@ const createWebSocketUrl = (path: string, sessionId: string): string => {
 };
 
 /**
- * Waits until a WebSocket connection has opened.
+ * Opens a WebSocket and waits until it is ready.
  *
- * @param socket The WebSocket being opened.
- * @throws If the connection fails or closes before opening.
+ * The operation is interruptible. Interrupting the Effect removes its event
+ * handlers and closes the socket.
+ *
+ * @param url The absolute WebSocket URL.
+ * @param sockets The sockets owned by the browser Session.
+ * @returns An Effect that resolves with the opened socket.
  */
-const waitForOpen = (socket: WebSocket): Promise<void> =>
-  new Promise((resolve, reject) => {
+const openWebSocket = (url: string, sockets: Set<WebSocket>): Effect.Effect<WebSocket, Error> =>
+  Effect.callback<WebSocket, Error>((resume, signal) => {
+    const socket = new WebSocket(url);
+    sockets.add(socket);
+
     let settled = false;
 
     const cleanup = (): void => {
       socket.onopen = null;
       socket.onerror = null;
       socket.onclose = null;
+      signal.removeEventListener('abort', abort);
     };
 
     const succeed = (): void => {
@@ -153,7 +162,7 @@ const waitForOpen = (socket: WebSocket): Promise<void> =>
 
       settled = true;
       cleanup();
-      resolve();
+      resume(Effect.succeed(socket));
     };
 
     const fail = (error: Error): void => {
@@ -163,7 +172,12 @@ const waitForOpen = (socket: WebSocket): Promise<void> =>
 
       settled = true;
       cleanup();
-      reject(error);
+      resume(Effect.fail(error));
+    };
+
+    const abort = (): void => {
+      cleanup();
+      socket.close();
     };
 
     socket.onopen = succeed;
@@ -180,46 +194,48 @@ const waitForOpen = (socket: WebSocket): Promise<void> =>
         )
       );
     };
+
+    signal.addEventListener('abort', abort, { once: true });
+
+    return Effect.sync(() => {
+      cleanup();
+      socket.close();
+    });
   });
 
 /**
- * Opens a WebSocket, retrying failures that occur before the first connection opens.
+ * Opens the initial WebSocket, retrying failures up to five times.
  *
  * @param url The absolute WebSocket URL.
- * @returns The successfully opened WebSocket.
- * @throws If all initial connection attempts fail.
+ * @param sockets The sockets owned by the browser Session.
+ * @param attempt The current zero-based attempt.
+ * @returns An Effect that resolves with the opened socket.
  */
-const openWebSocketWithRetry = async (url: string): Promise<WebSocket> => {
-  for (let attempt = 0; ; attempt += 1) {
-    let socket: WebSocket | undefined;
+const openWebSocketWithRetry = (url: string, sockets: Set<WebSocket>, attempt = 0): Effect.Effect<WebSocket, Error> =>
+  Effect.catch(openWebSocket(url, sockets), (error) => {
+    if (attempt >= RETRY_DELAYS.length) {
+      return Effect.fail(error);
+    }
 
-    try {
-      socket = new WebSocket(url);
-      await waitForOpen(socket);
+    const delay = RETRY_DELAYS[attempt]!;
 
-      browserInfo(attempt === 0 ? 'WebSocket connected.' : `WebSocket connected after ${attempt + 1} attempts.`);
+    return Effect.gen(function* () {
+      browserWarn(`WebSocket connection attempt ${attempt + 1} failed. Retrying in ${delay} ms.`);
+      yield* Effect.sleep(`${delay} millis`);
+
+      const socket = yield* openWebSocketWithRetry(url, sockets, attempt + 1);
+
+      browserInfo(`WebSocket connected after ${attempt + 2} attempts.`);
 
       return socket;
-    } catch (cause) {
-      socket?.close();
-
-      if (attempt >= RETRY_DELAYS.length) {
-        throw cause;
-      }
-
-      const delay = RETRY_DELAYS[attempt];
-
-      browserWarn(`WebSocket connection attempt ${attempt + 1} failed. Retrying in ${delay} ms.`);
-
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, delay);
-      });
-    }
-  }
-};
+    });
+  });
 
 /**
  * Starts the browser-side Live View runtime.
+ *
+ * The browser Session owns a Scope containing its WebSocket connections,
+ * reconnect supervisor, and React root.
  *
  * @param options Browser initialization options.
  * @returns A handle for the active browser Session.
@@ -236,34 +252,17 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
   const webSocketPath = options.webSocketPath ?? '/__rlv/ws';
   const webSocketUrl = createWebSocketUrl(webSocketPath, bootstrap.sessionId);
-  const initialSocket = await openWebSocketWithRetry(webSocketUrl);
+
+  const scope = Scope.makeUnsafe();
+  const sockets = new Set<WebSocket>();
 
   let activeSocket: WebSocket | undefined;
   let connectionReady = false;
-  let closed = false;
   let retryAttempt = 0;
-  let cancelRetryDelay: (() => void) | undefined;
-  let connectingSocket: WebSocket | undefined;
   let root: Root | undefined;
 
-  const terminate = (): void => {
-    if (closed) {
-      return;
-    }
-
-    closed = true;
-    connectionReady = false;
-    cancelRetryDelay?.();
-
-    const socket = activeSocket;
-    activeSocket = undefined;
-
-    const pendingSocket = connectingSocket;
-    connectingSocket = undefined;
-
-    root?.unmount();
-    pendingSocket?.close();
-    socket?.close();
+  const closeScope = (): void => {
+    Effect.runFork(Scope.close(scope, Exit.void));
   };
 
   const transport = {
@@ -291,179 +290,174 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
   });
 
   /**
-   * Installs handlers for a WebSocket and resolves with its readiness state
-   * when that connection closes.
+   * Waits for a socket to close while processing its incoming messages.
    *
    * @param socket The opened WebSocket.
    * @param isReconnect Whether this is a replacement connection.
-   * @returns Whether the connection had received a valid snapshot before closing.
+   * @returns An interruptible Effect that resolves with the connection readiness.
    */
-  const attachSocket = (socket: WebSocket, isReconnect: boolean): Promise<boolean> => {
-    activeSocket = socket;
-    connectionReady = !isReconnect;
+  const waitForSocketClose = (socket: WebSocket, isReconnect: boolean): Effect.Effect<boolean> =>
+    Effect.callback<boolean>((resume, signal) => {
+      activeSocket = socket;
+      connectionReady = !isReconnect;
 
-    const closedPromise = new Promise<boolean>((resolve) => {
-      socket.onclose = (event) => {
-        const wasReady = connectionReady;
+      let settled = false;
 
-        if (activeSocket === socket) {
-          activeSocket = undefined;
-          connectionReady = false;
-        }
-
-        const details = `code: ${event.code}, reason: "${event.reason}", clean: ${event.wasClean}`;
-
-        if (closed) {
-          browserInfo(`WebSocket closed (${details}).`);
-        } else {
-          browserWarn(`WebSocket disconnected (${details}). Reconnecting.`);
-        }
-
-        resolve(wasReady);
+      const cleanup = (): void => {
+        socket.onclose = null;
+        socket.onerror = null;
+        socket.onmessage = null;
+        signal.removeEventListener('abort', abort);
       };
 
-      if (socket.readyState === WebSocket.CLOSED) {
-        const wasReady = connectionReady;
-
-        if (activeSocket === socket) {
-          activeSocket = undefined;
-          connectionReady = false;
-        }
-
-        resolve(wasReady);
-      }
-    });
-
-    socket.onerror = () => {
-      if (!closed) {
-        reportError(new Error('The Live View WebSocket encountered an error.'));
-      }
-    };
-
-    socket.onmessage = (event: MessageEvent<unknown>) => {
-      if (typeof event.data !== 'string') {
-        reportError(new Error('The Live View WebSocket received a non-text message.'));
-        return;
-      }
-
-      let messageType: unknown;
-
-      try {
-        const parsed: unknown = JSON.parse(event.data);
-
-        if (parsed !== null && typeof parsed === 'object') {
-          messageType = (parsed as Record<string, unknown>).type;
-        }
-      } catch {
-        // HostTreeClient reports malformed protocol messages.
-      }
-
-      const result = client.receiveJson(event.data);
-
-      if (messageType === 'session-expired' && result.status !== 'invalid') {
-        browserWarn('The server-side Session has expired. Closing the browser session.');
-        terminate();
-        return;
-      }
-
-      if (
-        messageType === 'host-tree-snapshot' &&
-        (result.status === 'applied' || result.status === 'ignored') &&
-        activeSocket === socket
-      ) {
-        connectionReady = true;
-        retryAttempt = 0;
-
-        if (isReconnect) {
-          browserInfo('WebSocket connection restored.');
-        }
-      }
-    };
-
-    return closedPromise;
-  };
-
-  /**
-   * Waits for a retry delay that can be cancelled when the browser Session closes.
-   *
-   * @param delay The delay in milliseconds.
-   */
-  const waitForRetryDelay = (delay: number): Promise<void> =>
-    new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        cancelRetryDelay = undefined;
-        resolve();
-      }, delay);
-
-      cancelRetryDelay = () => {
-        clearTimeout(timer);
-        cancelRetryDelay = undefined;
-        resolve();
-      };
-    });
-
-  /**
-   * Supervises the active WebSocket and reconnects until the browser Session closes.
-   *
-   * @param initialClose The close signal for the initial WebSocket.
-   */
-  const superviseConnection = async (initialClose: Promise<boolean>): Promise<void> => {
-    let closeSignal = initialClose;
-
-    while (!closed) {
-      const wasReady = await closeSignal;
-
-      if (closed) {
-        return;
-      }
-
-      retryAttempt = wasReady ? 0 : retryAttempt + 1;
-
-      while (!closed) {
-        const delay = RETRY_DELAYS[Math.min(retryAttempt, RETRY_DELAYS.length - 1)]!;
-
-        await waitForRetryDelay(delay);
-
-        if (closed) {
+      const handleClose = (event?: CloseEvent): void => {
+        if (settled) {
           return;
         }
 
-        let socket: WebSocket | undefined;
+        settled = true;
+
+        const wasReady = connectionReady;
+
+        if (activeSocket === socket) {
+          activeSocket = undefined;
+          connectionReady = false;
+        }
+
+        cleanup();
+
+        if (event !== undefined) {
+          const details = `code: ${event.code}, reason: "${event.reason}", clean: ${event.wasClean}`;
+
+          browserWarn(`WebSocket disconnected (${details}). Reconnecting.`);
+        }
+
+        resume(Effect.succeed(wasReady));
+      };
+
+      const abort = (): void => {
+        cleanup();
+      };
+
+      socket.onclose = handleClose;
+
+      socket.onerror = () => {
+        reportError(new Error('The Live View WebSocket encountered an error.'));
+      };
+
+      socket.onmessage = (event: MessageEvent<unknown>) => {
+        if (typeof event.data !== 'string') {
+          reportError(new Error('The Live View WebSocket received a non-text message.'));
+          return;
+        }
+
+        let messageType: unknown;
 
         try {
-          socket = new WebSocket(webSocketUrl);
-          connectingSocket = socket;
-          await waitForOpen(socket);
+          const parsed: unknown = JSON.parse(event.data);
 
-          if (closed) {
-            socket.close();
-            connectingSocket = undefined;
-            return;
+          if (parsed !== null && typeof parsed === 'object') {
+            messageType = (parsed as Record<string, unknown>).type;
           }
-
-          connectingSocket = undefined;
-          closeSignal = attachSocket(socket, true);
-          browserInfo('WebSocket reconnected; waiting for the current Host Tree snapshot.');
-          break;
-        } catch (cause) {
-          if (connectingSocket === socket) {
-            connectingSocket = undefined;
-          }
-          socket?.close();
-          retryAttempt += 1;
-
-          const error =
-            cause instanceof Error ? cause : new Error('The Live View WebSocket could not be reconnected.', { cause });
-
-          browserWarn(`WebSocket reconnection failed: ${error.message}`);
+        } catch {
+          // HostTreeClient reports malformed protocol messages.
         }
+
+        const result = client.receiveJson(event.data);
+
+        if (messageType === 'session-expired' && result.status !== 'invalid') {
+          browserWarn('The server-side Session has expired. Closing the browser session.');
+          closeScope();
+          return;
+        }
+
+        if (
+          messageType === 'host-tree-snapshot' &&
+          (result.status === 'applied' || result.status === 'ignored') &&
+          activeSocket === socket
+        ) {
+          connectionReady = true;
+          retryAttempt = 0;
+
+          if (isReconnect) {
+            browserInfo('WebSocket connection restored.');
+          }
+        }
+      };
+
+      signal.addEventListener('abort', abort, { once: true });
+
+      if (socket.readyState === WebSocket.CLOSED) {
+        handleClose();
       }
-    }
-  };
 
-  const initialClose = attachSocket(initialSocket, false);
+      return Effect.sync(cleanup);
+    });
 
-  try {
+  /**
+   * Opens a replacement connection, retrying indefinitely.
+   *
+   * @returns An Effect that resolves with the next opened socket.
+   */
+  const reconnect = (): Effect.Effect<WebSocket> =>
+    Effect.gen(function* () {
+      const delay = RETRY_DELAYS[Math.min(retryAttempt, RETRY_DELAYS.length - 1)]!;
+
+      yield* Effect.sleep(`${delay} millis`);
+
+      const socket = yield* Effect.catch(openWebSocket(webSocketUrl, sockets), (error) => {
+        retryAttempt += 1;
+
+        browserWarn(`WebSocket reconnection failed: ${error.message}`);
+
+        return reconnect();
+      });
+
+      browserInfo('WebSocket reconnected; waiting for the current Host Tree snapshot.');
+
+      return socket;
+    });
+
+  /**
+   * Supervises the active WebSocket and reconnects until interrupted.
+   *
+   * @param socket The currently opened WebSocket.
+   * @param isReconnect Whether the socket is a replacement connection.
+   * @returns An Effect that runs for the lifetime of the browser Session.
+   */
+  const superviseConnection = (socket: WebSocket, isReconnect: boolean): Effect.Effect<never> =>
+    Effect.gen(function* () {
+      const wasReady = yield* waitForSocketClose(socket, isReconnect);
+
+      retryAttempt = wasReady ? 0 : retryAttempt + 1;
+
+      const nextSocket = yield* reconnect();
+
+      return yield* superviseConnection(nextSocket, true);
+    });
+
+  const setup = Effect.gen(function* () {
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => {
+        root?.unmount();
+        root = undefined;
+
+        activeSocket = undefined;
+        connectionReady = false;
+
+        for (const socket of sockets) {
+          socket.close();
+        }
+
+        sockets.clear();
+      })
+    );
+
+    const initialSocket = yield* openWebSocketWithRetry(webSocketUrl, sockets);
+
+    browserInfo('WebSocket connected.');
+
     root = hydrateRoot(
       document,
       createElement(HostTreeView, {
@@ -473,15 +467,20 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         onEvent: (message: ClientEventMessage) => transport.send(message),
       })
     );
+
+    yield* Effect.forkIn(superviseConnection(initialSocket, false), scope);
+
+    return {
+      store,
+      close: closeScope,
+    };
+  });
+
+  try {
+    return await Effect.runPromise(Scope.provide(scope)(setup));
   } catch (cause) {
-    terminate();
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+
     throw cause;
   }
-
-  void superviseConnection(initialClose).catch(reportError);
-
-  return {
-    store,
-    close: terminate,
-  };
 };
