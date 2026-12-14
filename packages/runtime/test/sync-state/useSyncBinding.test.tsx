@@ -1,27 +1,28 @@
 import { Effect, Option } from 'effect';
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
+
 import { createReactRenderer } from '../../src/renderer/ReactRenderer.js';
-import type { SyncBindingId } from '../../src/sync-state/SyncBindingId.js';
+import type { SyncBinding } from '../../src/sync-state/SyncBinding.js';
 import { SyncBindingRegistry } from '../../src/sync-state/SyncBindingRegistry.js';
 import { useSyncBinding } from '../../src/sync-state/useSyncBinding.js';
 
-let firstBindingId: SyncBindingId | undefined;
-const bindingIds: SyncBindingId[] = [];
+let lifecycleBinding: SyncBinding<number> | undefined;
+const rerenderBindings: SyncBinding<number>[] = [];
 
 const LifecycleProbe = () => {
-  firstBindingId = useSyncBinding();
+  lifecycleBinding = useSyncBinding(0);
   return null;
 };
 
 const RerenderProbe = ({ value }: { readonly value: number }) => {
-  bindingIds.push(useSyncBinding());
+  rerenderBindings.push(useSyncBinding(value));
   return createElement('span', null, value);
 };
 
 describe('useSyncBinding', () => {
-  it('activates after commit and deactivates on unmount', async () => {
-    firstBindingId = undefined;
+  it('activates after commit and disposes on unmount', async () => {
+    lifecycleBinding = undefined;
 
     const program = Effect.scoped(
       Effect.gen(function* () {
@@ -32,19 +33,19 @@ describe('useSyncBinding', () => {
 
         renderer.render(createElement(LifecycleProbe));
 
-        const id = firstBindingId;
+        const binding = lifecycleBinding;
 
-        if (id === undefined) {
+        if (binding === undefined) {
           throw new Error('The binding was not created.');
         }
 
-        const activeScope = yield* registry.getScope(id);
+        const activeScope = yield* registry.getScope(binding.id);
 
         renderer.unmount();
 
-        const inactiveScope = yield* registry.getScope(id);
+        const inactiveScope = yield* registry.getScope(binding.id);
 
-        return { activeScope, inactiveScope };
+        return { binding, activeScope, inactiveScope };
       })
     );
 
@@ -52,10 +53,11 @@ describe('useSyncBinding', () => {
 
     expect(Option.isSome(result.activeScope)).toBe(true);
     expect(Option.isNone(result.inactiveScope)).toBe(true);
+    expect(result.binding.isDisposed).toBe(true);
   });
 
-  it('keeps the binding identity stable across rerenders', async () => {
-    bindingIds.length = 0;
+  it('keeps the binding and its initial value stable across rerenders', async () => {
+    rerenderBindings.length = 0;
 
     const program = Effect.scoped(
       Effect.gen(function* () {
@@ -73,7 +75,11 @@ describe('useSyncBinding', () => {
 
     await Effect.runPromise(program);
 
-    expect(bindingIds.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(bindingIds).size).toBe(1);
+    expect(rerenderBindings.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(rerenderBindings).size).toBe(1);
+    expect(rerenderBindings[0]?.getSnapshot()).toEqual({
+      value: 1,
+      revision: 0,
+    });
   });
 });

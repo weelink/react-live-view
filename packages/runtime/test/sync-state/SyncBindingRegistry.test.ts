@@ -1,6 +1,7 @@
 import { Effect, Option, Scope } from 'effect';
 import { describe, expect, it } from 'vitest';
 
+import { SyncBinding } from '../../src/sync-state/SyncBinding.js';
 import { makeSyncBindingId } from '../../src/sync-state/SyncBindingId.js';
 import { SyncBindingRegistry } from '../../src/sync-state/SyncBindingRegistry.js';
 
@@ -13,17 +14,86 @@ describe('SyncBindingId', () => {
   });
 });
 
+describe('SyncBinding', () => {
+  it('stores its initial value at revision zero', () => {
+    const binding = new SyncBinding(makeSyncBindingId(), 42);
+
+    expect(binding.getSnapshot()).toEqual({
+      value: 42,
+      revision: 0,
+    });
+  });
+
+  it('notifies subscribers when a new snapshot is published', () => {
+    const binding = new SyncBinding(makeSyncBindingId(), 0);
+    let notifications = 0;
+
+    const unsubscribe = binding.subscribe(() => {
+      notifications += 1;
+    });
+
+    const nextSnapshot = {
+      value: 1,
+      revision: 1,
+    };
+
+    binding.setSnapshot(nextSnapshot);
+
+    expect(binding.getSnapshot()).toBe(nextSnapshot);
+    expect(notifications).toBe(1);
+
+    unsubscribe();
+    binding.setSnapshot({
+      value: 2,
+      revision: 2,
+    });
+
+    expect(notifications).toBe(1);
+  });
+
+  it('does not notify subscribers after disposal', () => {
+    const binding = new SyncBinding(makeSyncBindingId(), 0);
+    let notifications = 0;
+
+    binding.subscribe(() => {
+      notifications += 1;
+    });
+
+    binding.dispose();
+    binding.setSnapshot({
+      value: 1,
+      revision: 1,
+    });
+
+    expect(binding.isDisposed).toBe(true);
+    expect(notifications).toBe(0);
+    expect(binding.getSnapshot()).toEqual({
+      value: 0,
+      revision: 0,
+    });
+  });
+
+  it('disposes idempotently', () => {
+    const binding = new SyncBinding(makeSyncBindingId(), 0);
+
+    binding.dispose();
+    binding.dispose();
+
+    expect(binding.isDisposed).toBe(true);
+  });
+});
+
 describe('SyncBindingRegistry', () => {
   it('activates a binding and returns its scope', async () => {
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
-        const id = makeSyncBindingId();
+        const binding = new SyncBinding(makeSyncBindingId(), 0);
 
-        const scope = yield* registry.activate(id);
-        const registeredScope = yield* registry.getScope(id);
+        const scope = yield* registry.activate(binding);
+        const registeredScope = yield* registry.getScope(binding.id);
 
-        return { scope, registeredScope };
+        return { binding, scope, registeredScope };
       })
     );
 
@@ -34,35 +104,59 @@ describe('SyncBindingRegistry', () => {
     if (Option.isSome(result.registeredScope)) {
       expect(result.registeredScope.value).toBe(result.scope);
     }
+
+    expect(result.binding.isDisposed).toBe(true);
   });
 
   it('returns the existing scope when a binding is activated more than once', async () => {
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
-        const id = makeSyncBindingId();
+        const binding = new SyncBinding(makeSyncBindingId(), 0);
 
-        const first = yield* registry.activate(id);
-        const second = yield* registry.activate(id);
+        const first = yield* registry.activate(binding);
+        const second = yield* registry.activate(binding);
 
-        return { first, second };
+        return { binding, first, second };
       })
     );
 
     const result = await Effect.runPromise(program);
 
     expect(result.second).toBe(result.first);
+    expect(result.binding.isDisposed).toBe(true);
   });
 
-  it('closes binding resources when deactivated', async () => {
+  it('disposes a binding when deactivated', async () => {
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* SyncBindingRegistry.make;
+        const binding = new SyncBinding(makeSyncBindingId(), 0);
+
+        yield* registry.activate(binding);
+        yield* registry.deactivate(binding.id);
+
+        const registeredScope = yield* registry.getScope(binding.id);
+
+        return { binding, registeredScope };
+      })
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result.binding.isDisposed).toBe(true);
+    expect(Option.isNone(result.registeredScope)).toBe(true);
+  });
+
+  it('closes additional binding resources when deactivated', async () => {
     let finalized = 0;
 
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
-        const id = makeSyncBindingId();
+        const binding = new SyncBinding(makeSyncBindingId(), 0);
 
-        const scope = yield* registry.activate(id);
+        const scope = yield* registry.activate(binding);
 
         yield* Scope.addFinalizer(
           scope,
@@ -71,10 +165,10 @@ describe('SyncBindingRegistry', () => {
           })
         );
 
-        yield* registry.deactivate(id);
+        yield* registry.deactivate(binding.id);
 
         expect(finalized).toBe(1);
-        expect(Option.isNone(yield* registry.getScope(id))).toBe(true);
+        expect(binding.isDisposed).toBe(true);
       })
     );
 
@@ -88,43 +182,43 @@ describe('SyncBindingRegistry', () => {
         const id = makeSyncBindingId();
 
         yield* registry.deactivate(id);
-        yield* registry.activate(id);
+
+        const binding = new SyncBinding(id, 0);
+
+        yield* registry.activate(binding);
         yield* registry.deactivate(id);
         yield* registry.deactivate(id);
 
-        return yield* registry.getScope(id);
+        return { binding, scope: yield* registry.getScope(id) };
       })
     );
 
     const result = await Effect.runPromise(program);
 
-    expect(Option.isNone(result)).toBe(true);
+    expect(Option.isNone(result.scope)).toBe(true);
+    expect(result.binding.isDisposed).toBe(true);
   });
 
-  it('closes active binding resources when the Session scope closes', async () => {
-    let finalized = 0;
+  it('disposes active bindings when the Session scope closes', async () => {
+    const bindings: SyncBinding<number>[] = [];
 
     const program = Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* SyncBindingRegistry.make;
 
         for (let index = 0; index < 3; index += 1) {
-          const scope = yield* registry.activate(makeSyncBindingId());
+          const binding = new SyncBinding(makeSyncBindingId(), index);
+          bindings.push(binding);
 
-          yield* Scope.addFinalizer(
-            scope,
-            Effect.sync(() => {
-              finalized += 1;
-            })
-          );
+          yield* registry.activate(binding);
         }
 
-        expect(finalized).toBe(0);
+        expect(bindings.every((binding) => !binding.isDisposed)).toBe(true);
       })
     );
 
     await Effect.runPromise(program);
 
-    expect(finalized).toBe(3);
+    expect(bindings.every((binding) => binding.isDisposed)).toBe(true);
   });
 });

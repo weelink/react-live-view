@@ -1,5 +1,5 @@
 import { Context, Effect, Exit, Option, Ref, Scope } from 'effect';
-
+import type { SyncBindingLifecycle } from './SyncBinding.js';
 import type { SyncBindingId } from './SyncBindingId.js';
 
 /**
@@ -12,10 +12,10 @@ export interface SyncBindingRegistryService {
    * Activation is idempotent: activating an already active binding returns
    * its existing scope.
    *
-   * @param id The identity of the binding to activate.
+   * @param binding The binding to activate.
    * @returns The scope owned by the binding.
    */
-  readonly activate: (id: SyncBindingId) => Effect.Effect<Scope.Closeable>;
+  readonly activate: (binding: SyncBindingLifecycle) => Effect.Effect<Scope.Closeable>;
 
   /**
    * Deactivates a binding and releases its resources.
@@ -37,6 +37,11 @@ export interface SyncBindingRegistryService {
   readonly getScope: (id: SyncBindingId) => Effect.Effect<Option.Option<Scope.Closeable>>;
 }
 
+interface RegisteredBinding {
+  readonly binding: SyncBindingLifecycle;
+  readonly scope: Scope.Closeable;
+}
+
 /**
  * Manages synchronized state bindings within one Session.
  *
@@ -56,32 +61,40 @@ export class SyncBindingRegistry extends Context.Service<SyncBindingRegistry, Sy
    */
   static readonly make: Effect.Effect<SyncBindingRegistryService, never, Scope.Scope> = Effect.gen(function* () {
     const sessionScope = yield* Scope.Scope;
-    const bindings = yield* Ref.make(new Map<SyncBindingId, Scope.Closeable>());
+    const bindings = yield* Ref.make(new Map<SyncBindingId, RegisteredBinding>());
 
-    const activate: SyncBindingRegistryService['activate'] = (id) =>
+    const activate: SyncBindingRegistryService['activate'] = (binding) =>
       Effect.gen(function* () {
         const bindingScope = yield* Scope.fork(sessionScope);
 
         const result = yield* Ref.modify<
-          Map<SyncBindingId, Scope.Closeable>,
+          Map<SyncBindingId, RegisteredBinding>,
           {
             readonly scope: Scope.Closeable;
             readonly registered: boolean;
           }
         >(bindings, (current) => {
-          const existing = current.get(id);
+          const existing = current.get(binding.id);
 
           if (existing !== undefined) {
-            return [{ scope: existing, registered: false }, current] as const;
+            return [{ scope: existing.scope, registered: false }, current] as const;
           }
 
           const next = new Map(current);
-          next.set(id, bindingScope);
+          next.set(binding.id, {
+            binding,
+            scope: bindingScope,
+          });
 
           return [{ scope: bindingScope, registered: true }, next] as const;
         });
 
-        if (!result.registered) {
+        if (result.registered) {
+          yield* Scope.addFinalizer(
+            bindingScope,
+            Effect.sync(() => binding.dispose())
+          );
+        } else {
           yield* Scope.close(bindingScope, Exit.void);
         }
 
@@ -90,7 +103,7 @@ export class SyncBindingRegistry extends Context.Service<SyncBindingRegistry, Sy
 
     const deactivate: SyncBindingRegistryService['deactivate'] = (id) =>
       Effect.gen(function* () {
-        const bindingScope = yield* Ref.modify(bindings, (current) => {
+        const registered = yield* Ref.modify(bindings, (current) => {
           const existing = current.get(id);
 
           if (existing === undefined) {
@@ -103,16 +116,16 @@ export class SyncBindingRegistry extends Context.Service<SyncBindingRegistry, Sy
           return [existing, next] as const;
         });
 
-        if (bindingScope !== undefined) {
-          yield* Scope.close(bindingScope, Exit.void);
+        if (registered !== undefined) {
+          yield* Scope.close(registered.scope, Exit.void);
         }
       });
 
     const getScope: SyncBindingRegistryService['getScope'] = (id) =>
       Effect.map(Ref.get(bindings), (current) => {
-        const scope = current.get(id);
+        const registered = current.get(id);
 
-        return scope === undefined ? Option.none() : Option.some(scope);
+        return registered === undefined ? Option.none() : Option.some(registered.scope);
       });
 
     return SyncBindingRegistry.of({
