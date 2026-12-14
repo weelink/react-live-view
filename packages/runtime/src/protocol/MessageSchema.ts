@@ -36,6 +36,12 @@ export const HostTreeSnapshotMessageSchema = Schema.Struct({
   snapshot: HostTreeSnapshotSchema,
 });
 
+/** Informs the browser that its server-side Session no longer exists. */
+export const SessionExpiredMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('session-expired'),
+});
+
 /** Inserts a node and its complete subtree. */
 export const InsertMutationSchema = Schema.Struct({
   type: Schema.Literal('insert'),
@@ -107,6 +113,7 @@ export const RequestHostTreeSnapshotMessageSchema = Schema.Struct({
 export const ProtocolMessageSchema = Schema.Union([
   ClientEventMessageSchema,
   HostTreeSnapshotMessageSchema,
+  SessionExpiredMessageSchema,
   HostTreeCommitMessageSchema,
   RequestHostTreeSnapshotMessageSchema,
 ]);
@@ -119,6 +126,9 @@ export type ClientEventMessage = typeof ClientEventMessageSchema.Type;
 
 /** A server-to-browser Host Tree snapshot message. */
 export type HostTreeSnapshotMessage = typeof HostTreeSnapshotMessageSchema.Type;
+
+/** A server-to-browser terminal Session message. */
+export type SessionExpiredMessage = typeof SessionExpiredMessageSchema.Type;
 
 /** A server-to-browser Host Tree commit message. */
 export type HostTreeCommitMessage = typeof HostTreeCommitMessageSchema.Type;

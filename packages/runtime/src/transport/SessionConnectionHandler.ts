@@ -1,4 +1,5 @@
-import type { ClientEventMessage } from '../protocol/MessageSchema.js';
+import { Effect, Exit, Option, Queue } from 'effect';
+import { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 import { decodeProtocolMessageJson, encodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
 import type { Session } from '../session/Session.js';
 import type { SessionConnection, SessionConnectionLease } from '../session/SessionConnection.js';
@@ -6,29 +7,51 @@ import type { SessionId } from '../session/SessionId.js';
 import type { DuplexTransport } from './DuplexTransport.js';
 
 /**
+ * An event received from the underlying transport.
+ *
+ * @internal
+ */
+type ConnectionEvent =
+  | {
+      readonly type: 'message';
+      readonly data: string;
+    }
+  | {
+      readonly type: 'close';
+    }
+  | {
+      readonly type: 'error';
+      readonly error: Error;
+    };
+
+/**
  * Dependencies required by the Session connection handler.
  */
-export interface SessionConnectionHandlerOptions {
+export interface SessionConnectionHandlerOptions<R = never> {
   /**
    * Retrieves an active Session.
    *
    * @param sessionId The identifier of the Session.
-   * @returns The Session, or undefined if it does not exist.
+   * @returns An Effect containing the Session when it exists.
    */
-  readonly getSession: (sessionId: SessionId) => Promise<Session | undefined>;
+  readonly getSession: (sessionId: SessionId) => Effect.Effect<Option.Option<Session>, never, R>;
 
   /**
-   * Dispatches a validated browser event through the application runtime.
+   * Atomically registers a connection attempt with the Session manager.
    *
-   * @param session The target Session.
-   * @param message The validated browser event.
-   * @param lease The connection attachment that supplied the event.
+   * @param sessionId The identifier of the Session.
+   * @param token The identity token for this connection attempt.
+   * @returns Whether the Session is still active and accepted the connection.
    */
-  readonly dispatchEvent: (
-    session: Session,
-    message: ClientEventMessage,
-    lease: SessionConnectionLease
-  ) => Promise<void>;
+  readonly onConnect?: (sessionId: SessionId, token: object) => Effect.Effect<boolean, never, R>;
+
+  /**
+   * Marks the connection as disconnected if its token is still current.
+   *
+   * @param sessionId The identifier of the Session.
+   * @param token The identity token for this connection.
+   */
+  readonly onDisconnect?: (sessionId: SessionId, token: object) => Effect.Effect<void, never, R>;
 
   /** Reports unexpected connection or transport errors. */
   readonly onError?: (error: unknown) => void;
@@ -37,153 +60,275 @@ export interface SessionConnectionHandlerOptions {
 /**
  * Handles transport connections associated with application Sessions.
  */
-export interface SessionConnectionHandler {
+export interface SessionConnectionHandler<R = never> {
   /**
    * Connects a transport to an existing Session.
    *
-   * Unknown Session identifiers cause the transport to be closed.
+   * The returned Effect completes after the connection-processing Fiber has
+   * been started. The Fiber is attached to the Session scope and is
+   * interrupted automatically when that scope closes.
+   *
+   * Unknown or expired Session identifiers receive a terminal
+   * `session-expired` protocol message before the transport is closed.
    *
    * @param sessionId The identifier of the target Session.
    * @param transport The bidirectional transport.
+   * @returns An Effect that attaches the transport.
    */
-  readonly connect: (sessionId: SessionId, transport: DuplexTransport) => Promise<void>;
+  readonly connect: (sessionId: SessionId, transport: DuplexTransport) => Effect.Effect<void, never, R>;
 }
 
 /**
- * Creates a transport-independent Session connection handler.
+ * Creates a transport-independent, Effect-native Session connection handler.
  *
- * @param options The Session lookup, event dispatch, and error callbacks.
+ * Incoming transport callbacks only enqueue events. A single Effect Fiber
+ * consumes those events in order and dispatches them to the Session.
+ *
+ * @param options The Session lookup, lifecycle callbacks, and error reporter.
  * @returns A handler that attaches transports to Sessions.
  */
-export const createSessionConnectionHandler = (options: SessionConnectionHandlerOptions): SessionConnectionHandler => {
+export const createSessionConnectionHandler = <R>(
+  options: SessionConnectionHandlerOptions<R>
+): SessionConnectionHandler<R> => {
   const reportError = (error: unknown): void => {
     try {
       options.onError?.(error);
     } catch {
-      // Error reporting must not interrupt connection cleanup.
+      // Error reporting must not prevent connection cleanup.
     }
   };
 
-  const connect = async (sessionId: SessionId, transport: DuplexTransport): Promise<void> => {
-    let session: Session | undefined;
+  const sendSessionExpired = (transport: DuplexTransport): void => {
+    const encoded = encodeProtocolMessageJson({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'session-expired',
+    });
 
-    try {
-      session = await options.getSession(sessionId);
-    } catch (error) {
-      reportError(error);
-      closeTransport(transport, reportError);
-      return;
-    }
-
-    if (session === undefined) {
-      closeTransport(transport, reportError);
-      return;
-    }
-
-    let lease: SessionConnectionLease | undefined;
-    let closed = false;
-    const unsubscribe: Array<() => void> = [];
-
-    const cleanup = (): void => {
-      if (closed) {
-        return;
-      }
-
-      closed = true;
-
-      for (const removeListener of unsubscribe.splice(0)) {
-        try {
-          removeListener();
-        } catch (error) {
-          reportError(error);
-        }
-      }
-
-      if (lease !== undefined) {
-        session!.detachConnection(lease);
-      }
-    };
-
-    const close = (): void => {
-      cleanup();
-      closeTransport(transport, reportError);
-    };
-
-    const connection: SessionConnection = {
-      send: (message) => {
-        const encoded = encodeProtocolMessageJson(message);
-
-        if (!encoded.ok) {
-          throw encoded.error;
-        }
-
+    if (encoded.ok) {
+      try {
         transport.send(encoded.value);
-      },
-      close,
-    };
+      } catch (error) {
+        reportError(error);
+      }
+    } else {
+      reportError(encoded.error);
+    }
 
-    try {
-      unsubscribe.push(transport.onClose(cleanup));
+    closeTransport(transport, reportError);
+  };
 
-      unsubscribe.push(
-        transport.onError((error) => {
-          reportError(error);
-          close();
-        })
-      );
+  const connect = (sessionId: SessionId, transport: DuplexTransport) =>
+    Effect.gen(function* () {
+      const sessionOption = yield* options.getSession(sessionId);
 
-      unsubscribe.push(
-        transport.onMessage((data) => {
-          if (closed || lease === undefined) {
-            return;
-          }
-
-          const decoded = decodeProtocolMessageJson(data);
-
-          if (!decoded.ok) {
-            reportError(decoded.error);
-            close();
-            return;
-          }
-
-          const message = decoded.value;
-
-          switch (message.type) {
-            case 'client-event': {
-              const activeLease = lease;
-
-              void options.dispatchEvent(session!, message, activeLease).catch(reportError);
-              return;
-            }
-
-            case 'request-host-tree-snapshot': {
-              try {
-                session!.sendSnapshot(lease);
-              } catch (error) {
-                reportError(error);
-                close();
-              }
-              return;
-            }
-
-            default: {
-              reportError(new Error(`Unexpected client-to-server protocol message: "${message.type}".`));
-              close();
-            }
-          }
-        })
-      );
-
-      if (closed) {
+      if (Option.isNone(sessionOption)) {
+        sendSessionExpired(transport);
         return;
       }
 
-      lease = session.attachConnection(connection);
-    } catch (error) {
-      reportError(error);
-      close();
-    }
-  };
+      const session = sessionOption.value;
+
+      yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          const connectionToken = {};
+
+          if (options.onConnect !== undefined) {
+            const accepted = yield* options.onConnect(sessionId, connectionToken);
+
+            if (!accepted) {
+              sendSessionExpired(transport);
+              return;
+            }
+          }
+
+          const connectionProgram = Effect.scoped(
+            Effect.gen(function* () {
+              const queue = yield* Queue.unbounded<ConnectionEvent>();
+
+              let lease: SessionConnectionLease | undefined;
+              let closed = false;
+
+              const unsubscribe: Array<() => void> = [];
+
+              const enqueue = (event: ConnectionEvent): void => {
+                if (closed) {
+                  return;
+                }
+
+                Queue.offerUnsafe(queue, event);
+              };
+
+              const connection: SessionConnection = {
+                send: (message) => {
+                  const encoded = encodeProtocolMessageJson(message);
+
+                  if (!encoded.ok) {
+                    throw encoded.error;
+                  }
+
+                  transport.send(encoded.value);
+                },
+
+                close: () => {
+                  if (closed) {
+                    return;
+                  }
+
+                  try {
+                    transport.close();
+                  } catch (error) {
+                    reportError(error);
+                  }
+
+                  enqueue({ type: 'close' });
+                },
+              };
+
+              // Register cleanup before acquiring transport listeners.
+              // If any listener registration fails, already acquired listeners
+              // are still released by the scope finalizer.
+              yield* Effect.addFinalizer(() =>
+                Effect.gen(function* () {
+                  closed = true;
+                  closeTransport(transport, reportError);
+
+                  for (const removeListener of unsubscribe.splice(0)) {
+                    try {
+                      removeListener();
+                    } catch (error) {
+                      reportError(error);
+                    }
+                  }
+
+                  if (lease !== undefined) {
+                    session.detachConnection(lease);
+                  }
+
+                  if (options.onDisconnect !== undefined) {
+                    yield* options.onDisconnect(sessionId, connectionToken);
+                  }
+                })
+              );
+
+              yield* Effect.sync(() => {
+                unsubscribe.push(
+                  transport.onMessage((data) =>
+                    enqueue({
+                      type: 'message',
+                      data,
+                    })
+                  )
+                );
+
+                unsubscribe.push(
+                  transport.onClose(() =>
+                    enqueue({
+                      type: 'close',
+                    })
+                  )
+                );
+
+                unsubscribe.push(
+                  transport.onError((error) =>
+                    enqueue({
+                      type: 'error',
+                      error,
+                    })
+                  )
+                );
+              });
+
+              const attachedLease = yield* Effect.try({
+                try: () => session.attachConnection(connection),
+                catch: (error) => error,
+              }).pipe(
+                Effect.catch((error) =>
+                  Effect.sync(() => {
+                    reportError(error);
+                    closeTransport(transport, reportError);
+                    return undefined;
+                  })
+                )
+              );
+
+              if (attachedLease === undefined) {
+                return;
+              }
+
+              lease = attachedLease;
+
+              while (true) {
+                const event = yield* Queue.take(queue);
+
+                if (event.type === 'close') {
+                  return;
+                }
+
+                if (event.type === 'error') {
+                  reportError(event.error);
+                  closeTransport(transport, reportError);
+                  return;
+                }
+
+                const decoded = decodeProtocolMessageJson(event.data);
+                if (!decoded.ok) {
+                  reportError(decoded.error);
+                  closeTransport(transport, reportError);
+                  return;
+                }
+
+                const message = decoded.value;
+
+                switch (message.type) {
+                  case 'client-event': {
+                    if (lease !== undefined) {
+                      yield* session.dispatchEvent(message, lease);
+                    }
+
+                    break;
+                  }
+
+                  case 'request-host-tree-snapshot': {
+                    if (lease !== undefined) {
+                      yield* Effect.try({
+                        try: () => session.sendSnapshot(lease!),
+                        catch: (error) => error,
+                      }).pipe(
+                        Effect.catch((error) =>
+                          Effect.sync(() => {
+                            reportError(error);
+                            closeTransport(transport, reportError);
+                          })
+                        )
+                      );
+                    }
+
+                    break;
+                  }
+
+                  default: {
+                    reportError(new Error(`Unexpected client-to-server protocol message: "${message.type}".`));
+
+                    closeTransport(transport, reportError);
+                    return;
+                  }
+                }
+              }
+            })
+          );
+
+          yield* Effect.onExit(
+            Effect.forkIn(connectionProgram, session.scope, {
+              startImmediately: true,
+            }),
+            (exit) =>
+              Exit.isFailure(exit) && options.onDisconnect !== undefined
+                ? options.onDisconnect(sessionId, connectionToken)
+                : Effect.void
+          );
+        })
+      );
+    });
 
   return { connect };
 };

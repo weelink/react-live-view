@@ -2,9 +2,9 @@
 
 The server-side runtime for [React Live View](https://github.com/weelink/react-live-view), an experimental server-driven UI framework built on React.
 
-The runtime provides the server-side React renderer, persistent Host Tree, Session lifecycle, document rendering, and the protocol used to synchronize browser interactions with the server.
+The runtime provides the server-side React renderer, persistent Host Tree, Session lifecycle, document handling and the protocol used to synchronize browser interactions with the server.
 
-> **Experimental:** This package is part of an early development release. APIs and protocol details may change. It is not recommended for production use.
+> **Experimental:** APIs and protocol details may change. This package is not yet recommended for production use.
 
 ## Installation
 
@@ -16,13 +16,14 @@ The runtime requires React 19.3 or later within the React 19 release line.
 
 ## How it works
 
-React Live View keeps the application React tree on the server.
+React Live View keeps the Server Component React tree on the server.
 
-- React components render and maintain their state on the server.
+- Server Components render and maintain their state.
 - Event handlers execute on the server when browser interactions are received.
 - React commits are applied to a persistent Host Tree.
 - Host Tree updates are sent to the browser over a bidirectional transport.
 - The browser uses React DOM to update the actual document.
+- Client Component references are represented explicitly in the Host Tree protocol.
 
 The runtime is transport- and server-framework-agnostic. It uses Web Standard `Request` and `Response` objects for document handling and defines a small interface for bidirectional transports.
 
@@ -44,7 +45,7 @@ const handler = createDocumentHandler({
 });
 ```
 
-The returned handler exposes three methods:
+The returned handler exposes the following methods:
 
 | Method                          | Description                                                |
 | ------------------------------- | ---------------------------------------------------------- |
@@ -56,13 +57,38 @@ A successful `GET` request creates a new Session. The response contains the rend
 
 The browser subsequently connects using the Session ID from that bootstrap data.
 
+### Session retention
+
+Sessions survive temporary connection interruptions so that the browser can reconnect without creating a new server-side React tree.
+
+Session retention can be configured through `sessionRetention`:
+
+```ts
+const handler = createDocumentHandler({
+  App,
+  sessionRetention: {
+    initialConnectionMs: 30_000,
+    disconnectedMs: 30_000,
+  },
+});
+```
+
+- `initialConnectionMs` controls how long a newly created Session can wait for its first browser connection.
+- `disconnectedMs` controls how long a disconnected Session is retained.
+
+Both values default to 30 seconds.
+
 ### Transport integration
 
 A server adapter supplies a transport implementing `DuplexTransport`:
 
 ```ts
 import type { DuplexTransport } from '@react-live-view/runtime';
+```
 
+The interface is:
+
+```ts
 interface DuplexTransport {
   send(data: string): void;
   close(): void;
@@ -78,7 +104,7 @@ When the adapter receives a connection for a Session, it passes the Session ID a
 await handler.connect(sessionId, transport);
 ```
 
-The adapter is responsible for implementing the actual transport, handling incoming connections, and routing them to the correct handler.
+The adapter is responsible for implementing the actual transport, handling incoming connections and routing them to the correct handler.
 
 When the application server shuts down, dispose the handler:
 
@@ -130,7 +156,7 @@ The `./client` subpath provides the browser-side Host Tree implementation:
 import { HostTreeClient, HostTreeStore, HostTreeView } from '@react-live-view/runtime/client';
 ```
 
-It also exports the associated types, protocol version, message encoding, and Host Tree snapshot validation utilities.
+It also exports the associated types, protocol version, message encoding and Host Tree snapshot validation utilities.
 
 These exports are primarily intended for browser integrations and framework adapters.
 
@@ -144,6 +170,7 @@ The protocol currently supports:
 - Incremental Host Tree commits.
 - Remote browser events.
 - Requests for a fresh Host Tree snapshot.
+- Client Component nodes with serializable props and server-rendered children.
 
 Messages are validated using Effect Schema and encoded as JSON.
 
@@ -151,22 +178,18 @@ The protocol is versioned. The server and browser runtime must use compatible ve
 
 ## Current limitations
 
-This is an early experimental release.
-
-Not yet included:
-
-- Production server adapters.
-- Client Components and the `use client` module boundary.
-- Synchronized state through `useSyncState`.
-- Multiple simultaneous connections per Session.
-- Advanced reconnect and backpressure optimizations.
+- Production server adapters are not yet provided.
+- Production Client Component chunk resolution is not implemented.
+- Synchronized state through `useSyncState` is not implemented.
+- Multiple simultaneous connections per Session are not supported.
+- Advanced backpressure and operational safeguards are not implemented.
 
 The runtime is currently intended to be used with the development integration in `@react-live-view/vite`.
 
 ## Related packages
 
 - [`@react-live-view/vite`](https://www.npmjs.com/package/@react-live-view/vite) — Vite development-server integration.
-- [GitHub repository](https://github.com/weelink/react-live-view) — source code, examples, and development documentation.
+- [GitHub repository](https://github.com/weelink/react-live-view) — source code, examples and development documentation.
 
 ## License
 

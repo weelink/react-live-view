@@ -15,8 +15,7 @@ type Reconciler = ReactReconciler.Reconciler<
   HostTextInstance,
   never,
   never,
-  HostChildInstance,
-  never
+  HostChildInstance
 >;
 
 /** The result of dispatching a remote event to the server renderer. */
@@ -139,6 +138,9 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
   const container: HostContainer = makeHostContainer(tree, options.onCommit);
 
   const reconciler: Reconciler = ReactReconciler(createReactHostConfig());
+
+  // Register this custom renderer with React DevTools and Fast Refresh.
+  reconciler.injectIntoDevTools();
 
   const root = reconciler.createContainer(
     container,

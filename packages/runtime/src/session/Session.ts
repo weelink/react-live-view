@@ -1,4 +1,4 @@
-import type { Effect } from 'effect';
+import type { Effect, Scope } from 'effect';
 
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
 import type { ReactRenderer } from '../renderer/ReactRenderer.js';
@@ -18,6 +18,14 @@ export interface Session {
 
   /** The persistent React renderer owned by this session. */
   readonly renderer: ReactRenderer;
+
+  /**
+   * The Effect scope that owns this Session's resources.
+   *
+   * Connection fibers are attached to this scope so they are interrupted
+   * automatically when the Session is closed.
+   */
+  readonly scope: Scope.Scope;
 
   /**
    * Attaches a client connection and sends the current Host Tree snapshot.

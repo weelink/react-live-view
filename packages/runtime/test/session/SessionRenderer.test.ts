@@ -1,26 +1,26 @@
 import { Effect, Option } from 'effect';
 import { act, createElement, useEffect } from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getNode, getRootChildren } from '../../src/renderer/HostTree.js';
 import { SessionManager } from '../../src/session/SessionManager.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-let effectCleanupCalled = false;
+const effectCleanup = vi.fn();
 
 function TestComponent() {
-  useEffect(() => {
-    return () => {
-      effectCleanupCalled = true;
-    };
-  }, []);
+  useEffect(() => effectCleanup, []);
 
   return createElement('div', null, 'Session content');
 }
 
+beforeEach(() => {
+  effectCleanup.mockClear();
+});
+
 describe('Session renderer lifecycle', () => {
-  it('provides a persistent renderer and unmounts it when the session closes', async () => {
+  it('unmounts the renderer exactly once when the session closes', async () => {
     await act(async () => {
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -49,14 +49,13 @@ describe('Session renderer lifecycle', () => {
           });
 
           yield* manager.close(id);
+          yield* manager.close(id);
 
-          const closedSession = yield* manager.get(id);
-
-          expect(Option.isNone(closedSession)).toBe(true);
+          expect(Option.isNone(yield* manager.get(id))).toBe(true);
         }).pipe(Effect.provide(SessionManager.layer))
       );
     });
 
-    expect(effectCleanupCalled).toBe(true);
+    expect(effectCleanup).toHaveBeenCalledOnce();
   });
 });

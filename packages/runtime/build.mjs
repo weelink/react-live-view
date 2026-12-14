@@ -36,10 +36,10 @@ const commonOptions = {
   logLevel: 'info',
 };
 
-// Server runtime: ondersteunt CommonJS-dependencies via Node's ESM-interop.
+// Server runtime: supports CommonJS dependencies through Node's ESM interop.
 await build({
   ...commonOptions,
-  entryPoints: ['src/index.ts'],
+  entryPoints: ['src/index.ts', 'src/internal/ClientComponentReference.ts'],
   outbase: 'src',
   outdir: 'dist',
   banner: {
@@ -47,7 +47,7 @@ await build({
   },
 });
 
-// Browser client: geen Node.js-interop toevoegen.
+// Browser client: no Node.js interop.
 await build({
   ...commonOptions,
   entryPoints: ['src/client/index.ts'],

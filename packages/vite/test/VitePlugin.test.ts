@@ -1,12 +1,34 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import type { HostNodeSnapshot, HostTreeSnapshot } from '@react-live-view/runtime';
 import { JSDOM } from 'jsdom';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import reactLiveView from '../src/index.js';
+
+interface HostEventSnapshot {
+  readonly id: string;
+  readonly propName: string;
+}
+
+interface HostElementSnapshot {
+  readonly type: 'element';
+  readonly id: string;
+  readonly tagName: string;
+  readonly children: readonly HostNodeSnapshot[];
+  readonly events: readonly HostEventSnapshot[];
+}
+
+type HostNodeSnapshot =
+  | HostElementSnapshot
+  | {
+      readonly type: 'text';
+    };
+
+interface HostTreeSnapshot {
+  readonly root: readonly HostNodeSnapshot[];
+}
 
 interface BootstrapPayload {
   readonly protocolVersion: number;
@@ -18,9 +40,11 @@ let server: ViteDevServer;
 let baseUrl: string;
 let webSocketBaseUrl: string;
 let originalAppSource: string;
+let originalLabelSource: string;
 
 const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
 const fixtureAppPath = fileURLToPath(new URL('./fixtures/basic/App.tsx', import.meta.url));
+const fixtureLabelPath = fileURLToPath(new URL('./fixtures/basic/label.ts', import.meta.url));
 
 /**
  * Finds an element node with the requested tag name.
@@ -29,10 +53,7 @@ const fixtureAppPath = fileURLToPath(new URL('./fixtures/basic/App.tsx', import.
  * @param tagName HTML tag name.
  * @returns The matching element, or undefined.
  */
-const findElement = (
-  nodes: readonly HostNodeSnapshot[],
-  tagName: string
-): Extract<HostNodeSnapshot, { readonly type: 'element' }> | undefined => {
+const findElement = (nodes: readonly HostNodeSnapshot[], tagName: string): HostElementSnapshot | undefined => {
   for (const node of nodes) {
     if (node.type !== 'element') {
       continue;
@@ -122,28 +143,48 @@ const waitForMessage = (socket: WebSocket): Promise<string> =>
     socket.once('error', onError);
   });
 
-/**
- * Waits until a condition becomes true or the timeout expires.
- *
- * @param condition Condition to check.
- * @param description Description used in the timeout error.
- * @param timeoutMs Maximum time to wait.
- */
-const waitForCondition = async (condition: () => boolean, description: string, timeoutMs = 15_000): Promise<void> => {
-  const deadline = Date.now() + timeoutMs;
+const waitForMessageContaining = (socket: WebSocket, fragment: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Timed out waiting for a WebSocket message containing "${fragment}".`));
+    }, 15_000);
 
-  while (!condition()) {
-    if (Date.now() >= deadline) {
-      throw new Error(`Timed out waiting for ${description}.`);
-    }
+    const onMessage = (data: WebSocket.RawData): void => {
+      const message = data.toString();
 
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-};
+      if (message.includes(fragment)) {
+        cleanup();
+        resolve(message);
+      }
+    };
+
+    const onError = (error: Error): void => {
+      cleanup();
+      reject(error);
+    };
+
+    const onClose = (): void => {
+      cleanup();
+      reject(new Error('WebSocket closed before the expected message was received.'));
+    };
+
+    const cleanup = (): void => {
+      clearTimeout(timeout);
+      socket.off('message', onMessage);
+      socket.off('error', onError);
+      socket.off('close', onClose);
+    };
+
+    socket.on('message', onMessage);
+    socket.once('error', onError);
+    socket.once('close', onClose);
+  });
 
 describe('React Live View Vite plugin', () => {
   beforeAll(async () => {
     const diskSource = await readFile(fixtureAppPath, 'utf8');
+    originalLabelSource = await readFile(fixtureLabelPath, 'utf8');
 
     // Normalize a fixture left behind by an interrupted previous test run.
     originalAppSource = diskSource.replace(
@@ -191,6 +232,10 @@ describe('React Live View Vite plugin', () => {
     // Restore the fixture after the Vite watcher has stopped.
     if (originalAppSource !== undefined) {
       await writeFile(fixtureAppPath, originalAppSource, 'utf8');
+    }
+
+    if (originalLabelSource !== undefined) {
+      await writeFile(fixtureLabelPath, originalLabelSource, 'utf8');
     }
   }, 30_000);
 
@@ -353,7 +398,7 @@ describe('React Live View Vite plugin', () => {
     }
   }, 20_000);
 
-  it('reloads the browser when an SSR-only application module changes', async () => {
+  it('preserves browser Sessions and component state during React Fast Refresh', async () => {
     const hotSend = vi.spyOn(server.hot, 'send');
 
     const updatedSource = originalAppSource.replace(
@@ -368,10 +413,86 @@ describe('React Live View Vite plugin', () => {
 
     expect(ssrModules?.size ?? 0).toBeGreaterThan(0);
 
+    const documentResponse = await fetch(`${baseUrl}/`, {
+      headers: {
+        accept: 'text/html',
+      },
+    });
+
+    expect(documentResponse.status).toBe(200);
+
+    const bootstrap = readBootstrap(await documentResponse.text());
+    const button = findElement(bootstrap.hostTree.root, 'button');
+
+    expect(button).toBeDefined();
+
+    const clickBinding = button?.events.find((event) => event.propName === 'onClick');
+
+    expect(clickBinding).toBeDefined();
+
+    const socket = new WebSocket(`${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`);
+
+    const click = (): void => {
+      socket.send(
+        JSON.stringify({
+          protocolVersion: 1,
+          type: 'client-event',
+          bindingId: clickBinding?.id,
+          event: {
+            type: 'click',
+            target: {
+              nodeId: button?.id,
+              tagName: 'button',
+            },
+            currentTarget: {
+              nodeId: button?.id,
+              tagName: 'button',
+            },
+            button: 0,
+            buttons: 0,
+            clientX: 0,
+            clientY: 0,
+            altKey: false,
+            ctrlKey: false,
+            metaKey: false,
+            shiftKey: false,
+          },
+        })
+      );
+    };
+
     try {
+      const snapshotPromise = waitForMessage(socket);
+
+      await waitForOpen(socket);
+
+      const snapshot = JSON.parse(await snapshotPromise) as {
+        readonly type: string;
+      };
+
+      expect(snapshot.type).toBe('host-tree-snapshot');
+
+      const firstCommitPromise = waitForMessage(socket);
+      click();
+
+      const firstCommit = JSON.parse(await firstCommitPromise) as {
+        readonly type: string;
+        readonly mutations: readonly {
+          readonly type: string;
+          readonly value?: string;
+        }[];
+      };
+
+      expect(firstCommit.type).toBe('host-tree-commit');
+      expect(firstCommit.mutations.some((mutation) => mutation.type === 'update-text' && mutation.value === '1')).toBe(
+        true
+      );
+
+      const refreshCommitPromise = waitForMessageContaining(socket, 'React Live View HMR test');
+
       const fileChangePromise = new Promise<void>((resolve) => {
         const onChange = (file: string): void => {
-          if (file.replaceAll('\\', '/') === fixtureAppPath.replaceAll('\\', '/')) {
+          if (file.replaceAll('\\', '/') === normalizedFixtureAppPath) {
             server.watcher.off('change', onChange);
             resolve();
           }
@@ -389,27 +510,101 @@ describe('React Live View Vite plugin', () => {
         }),
       ]);
 
+      const refreshCommit = JSON.parse(await refreshCommitPromise) as {
+        readonly type: string;
+      };
+
+      expect(refreshCommit.type).toBe('host-tree-commit');
+      expect(socket.readyState).toBe(WebSocket.OPEN);
+
       const hasFullReload = (payload: unknown): boolean =>
         typeof payload === 'object' && payload !== null && 'type' in payload && payload.type === 'full-reload';
 
-      await waitForCondition(
-        () => hotSend.mock.calls.some(([payload]) => hasFullReload(payload)),
-        'the Vite full-reload message'
+      expect(hotSend.mock.calls.some(([payload]) => hasFullReload(payload))).toBe(false);
+
+      // The original event binding must still work, and the component's
+      // useState value must continue from 1 rather than resetting to 0.
+      const secondCommitPromise = waitForMessage(socket);
+      click();
+
+      const secondCommit = JSON.parse(await secondCommitPromise) as {
+        readonly type: string;
+        readonly mutations: readonly {
+          readonly type: string;
+          readonly value?: string;
+        }[];
+      };
+
+      expect(secondCommit.type).toBe('host-tree-commit');
+      expect(secondCommit.mutations.some((mutation) => mutation.type === 'update-text' && mutation.value === '2')).toBe(
+        true
       );
 
-      const response = await fetch(`${baseUrl}/`, {
+      const newDocumentResponse = await fetch(`${baseUrl}/`, {
         headers: {
           accept: 'text/html',
         },
       });
 
-      expect(response.status).toBe(200);
+      expect(newDocumentResponse.status).toBe(200);
 
-      const document = new JSDOM(await response.text()).window.document;
+      const newDocument = new JSDOM(await newDocumentResponse.text()).window.document;
 
-      expect(document.title).toBe('React Live View HMR test');
+      expect(newDocument.title).toBe('React Live View HMR test');
+    } finally {
+      socket.terminate();
+      hotSend.mockRestore();
+    }
+  }, 30_000);
+
+  it('falls back to a full reload when the application has no React Refresh instrumentation', async () => {
+    const fallbackAppPath = fileURLToPath(new URL('./fixtures/basic/AppWithoutRefresh.ts', import.meta.url));
+    const originalSource = await readFile(fallbackAppPath, 'utf8');
+    const updatedSource = originalSource.replaceAll('Fallback baseline', 'Fallback updated');
+
+    expect(updatedSource).not.toBe(originalSource);
+
+    const fallbackServer = await createServer({
+      configFile: false,
+      root: fixtureRoot,
+      logLevel: 'silent',
+      plugins: [
+        reactLiveView({
+          entry: './AppWithoutRefresh.ts',
+        }),
+      ],
+      server: {
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: false,
+      },
+    });
+
+    await fallbackServer.listen();
+
+    const hotSend = vi.spyOn(fallbackServer.hot, 'send');
+
+    const hasFullReload = (payload: unknown): boolean =>
+      typeof payload === 'object' && payload !== null && 'type' in payload && payload.type === 'full-reload';
+
+    try {
+      const normalizedPath = fallbackAppPath.replaceAll('\\', '/');
+      const ssrModules = fallbackServer.environments.ssr.moduleGraph.getModulesByFile(normalizedPath);
+
+      expect(ssrModules?.size ?? 0).toBeGreaterThan(0);
+
+      await writeFile(fallbackAppPath, updatedSource, 'utf8');
+
+      await vi.waitFor(
+        () => {
+          expect(hotSend.mock.calls.some(([payload]) => hasFullReload(payload))).toBe(true);
+        },
+        { timeout: 10_000 }
+      );
     } finally {
       hotSend.mockRestore();
+      await fallbackServer.close();
+      await writeFile(fallbackAppPath, originalSource, 'utf8');
     }
   }, 30_000);
 });

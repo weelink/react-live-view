@@ -171,4 +171,39 @@ describe('projectHostTreeSnapshot', () => {
     expect(html).toContain('title="&quot;quoted&quot; &amp; &lt;tag&gt;"');
     expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
   });
+
+  it('keeps server-rendered children visible during the initial client component projection', () => {
+    const tree = makeHostTree();
+
+    insert(tree, null, {
+      id: makeHostNodeId(),
+      kind: 'element',
+      tagName: 'rlv-client-component',
+      props: {
+        componentId: '/src/Counter.tsx#Counter',
+        label: 'Count',
+      },
+      events: {},
+      children: [
+        {
+          id: makeHostNodeId(),
+          kind: 'element',
+          tagName: 'strong',
+          props: {},
+          events: {},
+          children: [
+            {
+              id: makeHostNodeId(),
+              kind: 'text',
+              text: 'Server-rendered child',
+            },
+          ],
+        },
+      ],
+    });
+
+    const html = renderToStaticMarkup(projectHostTreeSnapshot(createHostTreeSnapshot(tree)));
+
+    expect(html).toBe('<strong>Server-rendered child</strong>');
+  });
 });

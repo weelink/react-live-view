@@ -1,4 +1,5 @@
-import { Context, Effect, Exit, Layer, Option, Ref, Scope } from 'effect';
+import { Context, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from 'effect';
+import { type ComponentType, createElement } from 'react';
 
 import type { Session } from './Session.js';
 import { SessionFactory } from './SessionFactory.js';
@@ -8,13 +9,21 @@ import { makeSessionId } from './SessionId.js';
 interface ManagedSession {
   readonly session: Session;
   readonly scope: Scope.Closeable;
+  readonly generation: number;
+  readonly connectionToken?: object;
+  readonly expiryFiber?: Fiber.Fiber<void, never>;
+}
+
+interface SessionRetention {
+  readonly initialConnectionMs?: number;
+  readonly disconnectedMs?: number;
 }
 
 /**
  * Manages the lifecycle of active application sessions.
  *
  * Each session receives an independent child scope. The manager owns
- * these scopes and closes them when a session or the application ends.
+ * these scopes and closes them when a session expires or the application ends.
  *
  * @example
  * ```ts
@@ -35,7 +44,8 @@ export class SessionManager extends Context.Service<
      * Creates and initializes a session with a unique identifier.
      *
      * The session is registered only after its factory has completed
-     * successfully.
+     * successfully. Its initial-connection retention timer starts
+     * immediately after registration.
      *
      * @returns The identifier of the initialized session.
      */
@@ -48,6 +58,46 @@ export class SessionManager extends Context.Service<
      * @returns `Some(session)` if the session exists, otherwise `None`.
      */
     readonly get: (id: SessionId) => Effect.Effect<Option.Option<Session>>;
+
+    /**
+     * Renders the current application component into an existing Session.
+     *
+     * @param id The identifier of the Session to render.
+     * @returns An effect that renders the current application component.
+     */
+    readonly render: (id: SessionId) => Effect.Effect<void, unknown>;
+
+    /**
+     * Replaces the application component used when rendering new Sessions.
+     * Existing Sessions are deliberately left untouched. Development
+     * integrations can update their component trees through React Fast Refresh,
+     * which preserves state for compatible component families.
+     *
+     * @param App The replacement application component.
+     * @returns An effect that updates the current application component.
+     */
+    readonly updateApp: (App: ComponentType) => Effect.Effect<void, unknown>;
+
+    /**
+     * Marks a session as connected.
+     *
+     * The token identifies this particular connection. A later connection
+     * replaces the token, making callbacks from older connections harmless.
+     *
+     * @param id The identifier of the session.
+     * @param token The identity token for the new connection.
+     * @returns Whether the session was still active.
+     */
+    readonly connect: (id: SessionId, token: object) => Effect.Effect<boolean>;
+
+    /**
+     * Marks a session as disconnected if the token still identifies
+     * its active connection. Starts the disconnected-retention timer.
+     *
+     * @param id The identifier of the session.
+     * @param token The identity token of the disconnected connection.
+     */
+    readonly disconnect: (id: SessionId, token: object) => Effect.Effect<void>;
 
     /**
      * Closes an active session and releases all resources owned by it.
@@ -63,62 +113,161 @@ export class SessionManager extends Context.Service<
   /**
    * Builds a manager layer with the supplied internal session factory.
    *
-   * This is primarily useful for composing runtime initialization and tests.
-   *
    * @param factoryLayer The layer providing the session factory.
+   * @param retention The initial-connection and disconnected retention periods.
+   * @param initialApp The application component used for new Sessions.
    * @returns A layer providing the session manager.
    *
    * @internal
    */
-  static readonly layerWithFactory = (factoryLayer: Layer.Layer<SessionFactory>) =>
+  static readonly layerWithFactory = (
+    factoryLayer: Layer.Layer<SessionFactory>,
+    retention: SessionRetention = {},
+    initialApp: ComponentType = () => null
+  ) =>
     Layer.effect(
       SessionManager,
       Effect.gen(function* () {
         const applicationScope = yield* Scope.Scope;
         const factory = yield* SessionFactory;
         const sessions = yield* Ref.make(new Map<SessionId, ManagedSession>());
+        const currentApp = yield* Ref.make(initialApp);
 
-        const create = () =>
-          Effect.gen(function* () {
-            const id = makeSessionId();
-            const sessionScope = yield* Scope.fork(applicationScope);
+        const initialConnectionMs = retention.initialConnectionMs ?? 30_000;
+        const disconnectedMs = retention.disconnectedMs ?? 30_000;
 
-            // The finalizer also handles application-scope shutdown.
-            yield* Scope.addFinalizer(
-              sessionScope,
-              Ref.update(sessions, (current) => {
-                if (!current.has(id)) return current;
+        const close = (id: SessionId) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const managed = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (managed === undefined) {
+                  return [undefined, current] as const;
+                }
 
                 const next = new Map(current);
                 next.delete(id);
-                return next;
-              })
-            );
+                return [managed, next] as const;
+              });
 
-            // Keep factory-acquired resources in the session scope. If
-            // initialization fails or is interrupted, close that scope.
-            const session = yield* Effect.onExit(Scope.provide(sessionScope)(factory.make(id)), (exit) =>
-              Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
-            );
+              if (managed !== undefined) {
+                if (managed.expiryFiber !== undefined) {
+                  yield* Fiber.interrupt(managed.expiryFiber);
+                }
 
-            // The parent application scope may have closed while the
-            // asynchronous factory was initializing the session.
-            const registered = yield* Ref.modify(sessions, (current) => {
-              if (sessionScope.state._tag === 'Closed') {
-                return [false, current] as const;
+                yield* Scope.close(managed.scope, Exit.void);
+              }
+            })
+          );
+
+        const expire = (id: SessionId, generation: number) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const managed = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (
+                  managed === undefined ||
+                  managed.generation !== generation ||
+                  managed.connectionToken !== undefined
+                ) {
+                  return [undefined, current] as const;
+                }
+
+                const next = new Map(current);
+                next.delete(id);
+                return [managed, next] as const;
+              });
+
+              if (managed !== undefined) {
+                yield* Scope.close(managed.scope, Exit.void);
+              }
+            })
+          );
+
+        const scheduleExpiry = (id: SessionId, generation: number, delayMs: number) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const fiber = yield* Effect.forkIn(
+                Effect.sleep(`${delayMs} millis`).pipe(Effect.andThen(expire(id, generation))),
+                applicationScope,
+                { startImmediately: false }
+              );
+
+              const registered = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (
+                  managed === undefined ||
+                  managed.generation !== generation ||
+                  managed.connectionToken !== undefined
+                ) {
+                  return [false, current] as const;
+                }
+
+                const next = new Map(current);
+                next.set(id, {
+                  ...managed,
+                  expiryFiber: fiber,
+                });
+
+                return [true, next] as const;
+              });
+
+              if (!registered) {
+                yield* Fiber.interrupt(fiber);
+              }
+            })
+          );
+
+        const create = () =>
+          Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+              const id = makeSessionId();
+              const sessionScope = yield* Scope.fork(applicationScope);
+
+              yield* Scope.addFinalizer(
+                sessionScope,
+                Ref.update(sessions, (current) => {
+                  if (!current.has(id)) {
+                    return current;
+                  }
+
+                  const next = new Map(current);
+                  next.delete(id);
+                  return next;
+                })
+              );
+
+              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id))), (exit) =>
+                Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
+              );
+
+              const registered = yield* Ref.modify(sessions, (current) => {
+                if (sessionScope.state._tag === 'Closed') {
+                  return [false, current] as const;
+                }
+
+                const next = new Map(current);
+                next.set(id, {
+                  session,
+                  scope: sessionScope,
+                  generation: 0,
+                });
+
+                return [true, next] as const;
+              });
+
+              if (!registered) {
+                return yield* Effect.fail(new Error('The application scope closed during session initialization.'));
               }
 
-              const next = new Map(current);
-              next.set(id, { session, scope: sessionScope });
-              return [true, next] as const;
-            });
+              yield* scheduleExpiry(id, 0, initialConnectionMs);
 
-            if (!registered) {
-              return yield* Effect.fail(new Error('The application scope closed during session initialization.'));
-            }
-
-            return id;
-          });
+              return id;
+            })
+          );
 
         const get = (id: SessionId) =>
           Effect.map(Ref.get(sessions), (current) => {
@@ -127,33 +276,95 @@ export class SessionManager extends Context.Service<
             return managed === undefined ? Option.none() : Option.some(managed.session);
           });
 
-        const close = (id: SessionId) =>
+        const render = (id: SessionId) =>
           Effect.gen(function* () {
-            // Remove atomically before running finalizers. Concurrent close
-            // calls therefore have at most one caller close the scope.
-            const managed = yield* Ref.modify(sessions, (current) => {
-              const managed = current.get(id);
+            const managed = (yield* Ref.get(sessions)).get(id);
 
-              if (managed === undefined) {
-                return [undefined, current] as const;
-              }
-
-              const next = new Map(current);
-              next.delete(id);
-              return [managed, next] as const;
-            });
-
-            if (managed !== undefined) {
-              yield* Scope.close(managed.scope, Exit.void);
+            if (managed === undefined) {
+              return yield* Effect.fail(new Error('The requested Session is no longer active.'));
             }
+
+            const App = yield* Ref.get(currentApp);
+
+            yield* Effect.sync(() => {
+              managed.session.renderer.render(createElement(App));
+            });
           });
 
-        return SessionManager.of({ create, get, close });
+        const updateApp = (App: ComponentType) => Ref.set(currentApp, App);
+
+        const connect = (id: SessionId, token: object) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const managed = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (managed === undefined) {
+                  return [undefined, current] as const;
+                }
+
+                const next = new Map(current);
+                next.set(id, {
+                  session: managed.session,
+                  scope: managed.scope,
+                  generation: managed.generation + 1,
+                  connectionToken: token,
+                });
+
+                return [managed, next] as const;
+              });
+
+              if (managed === undefined) {
+                return false;
+              }
+
+              if (managed.expiryFiber !== undefined) {
+                yield* Fiber.interrupt(managed.expiryFiber);
+              }
+
+              return true;
+            })
+          );
+
+        const disconnect = (id: SessionId, token: object) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const disconnected = yield* Ref.modify(sessions, (current) => {
+                const managed = current.get(id);
+
+                if (managed === undefined || managed.connectionToken !== token) {
+                  return [undefined, current] as const;
+                }
+
+                const next = new Map(current);
+                const generation = managed.generation + 1;
+
+                next.set(id, {
+                  session: managed.session,
+                  scope: managed.scope,
+                  generation,
+                });
+
+                return [{ generation, expiryFiber: managed.expiryFiber }, next] as const;
+              });
+
+              if (disconnected !== undefined) {
+                if (disconnected.expiryFiber !== undefined) {
+                  yield* Fiber.interrupt(disconnected.expiryFiber);
+                }
+
+                yield* scheduleExpiry(id, disconnected.generation, disconnectedMs);
+              }
+            })
+          );
+
+        return SessionManager.of({ create, get, render, updateApp, connect, disconnect, close });
       })
     ).pipe(Layer.provide(factoryLayer));
 
   /**
-   * Provides the default implementation using the default session factory.
+   * Provides the default implementation using the default session factory
+   * and the default retention periods.
    */
   static readonly layer = SessionManager.layerWithFactory(SessionFactory.layer);
 }
