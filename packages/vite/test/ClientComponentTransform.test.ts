@@ -114,4 +114,18 @@ describe('ClientComponentTransform', () => {
       `)
     ).toThrow('must have at least one runtime export');
   });
+
+  it('recognizes use client after another directive', () => {
+    const result = transform(`
+    "use strict";
+    "use client";
+
+    export default function Counter() {
+      return null;
+    }
+  `);
+
+    expect(result).not.toBeNull();
+    expect(result?.code).toContain('/src/Counter.tsx#default');
+  });
 });
