@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react';
-import { createElement, Fragment } from 'react';
+import { type ComponentType, createElement, Fragment, type ReactNode, useEffect, useState } from 'react';
 
 import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from './HostTreeSnapshot.js';
 
@@ -8,11 +7,25 @@ import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from './
  */
 export type HostNodeEventHandlerFactory = (node: ElementNodeSnapshot) => Readonly<Record<string, unknown>>;
 
+type ClientComponentType = ComponentType<Record<string, unknown>>;
+
+interface ClientComponentProjectionProps {
+  readonly node: Extract<HostNodeSnapshot, { readonly type: 'client-component' }>;
+  readonly createEventHandlers?: HostNodeEventHandlerFactory;
+  readonly includeNodeId: boolean;
+}
+
+interface LoadedClientComponent {
+  readonly componentId: string;
+  readonly component: ClientComponentType;
+}
+
 /**
  * Projects a Host Tree snapshot into a React element tree.
  *
- * This projection contains only host elements, text, and a Fragment.
- * It does not add browser event handlers or framework-specific DOM attributes.
+ * This projection contains host elements, text, client components, and
+ * Fragments. It does not add browser event handlers or framework-specific
+ * DOM attributes.
  *
  * @param snapshot The immutable Host Tree snapshot.
  * @returns A React node containing the projected Host Tree.
@@ -103,9 +116,6 @@ const projectDocumentNode = (node: HostNodeSnapshot, createEventHandlers?: HostN
 /**
  * Projects a Host Tree node with optional document-specific metadata.
  *
- * Client components are represented by their server-rendered children until
- * the browser-side client component loader is installed.
- *
  * @param node The node to project.
  * @param createEventHandlers Optional factory for browser event handlers.
  * @param includeNodeId Whether to add the framework node identifier.
@@ -121,11 +131,12 @@ const projectNode = (
   }
 
   if (node.type === 'client-component') {
-    return createElement(
-      Fragment,
-      { key: node.id },
-      ...node.children.map((child) => projectNode(child, createEventHandlers, includeNodeId))
-    );
+    return createElement(ClientComponentProjection, {
+      key: node.id,
+      node,
+      createEventHandlers,
+      includeNodeId,
+    });
   }
 
   const eventProps =
@@ -147,6 +158,99 @@ const projectNode = (
     props,
     ...node.children.map((child) => projectNode(child, createEventHandlers, includeNodeId))
   );
+};
+
+/**
+ * Loads and renders a client component after the initial server projection
+ * has been hydrated.
+ *
+ * Until the module is loaded, the server-rendered children remain visible.
+ * This keeps the initial browser render consistent with the server HTML.
+ *
+ * @param props The client component snapshot and projection options.
+ * @returns The loaded client component or its server-rendered children.
+ */
+const ClientComponentProjection = ({
+  node,
+  createEventHandlers,
+  includeNodeId,
+}: ClientComponentProjectionProps): ReactNode => {
+  const [loaded, setLoaded] = useState<LoadedClientComponent>();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setLoaded(undefined);
+
+    void loadClientComponent(node.componentId)
+      .then((component) => {
+        if (!cancelled) {
+          setLoaded({
+            componentId: node.componentId,
+            component,
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        console.error(`[react-live-view] Failed to load client component "${node.componentId}".`, error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [node.componentId]);
+
+  const children = node.children.map((child) => projectNode(child, createEventHandlers, includeNodeId));
+
+  if (loaded?.componentId !== node.componentId) {
+    return createElement(Fragment, null, ...children);
+  }
+
+  return createElement(loaded.component, node.props, createElement(Fragment, null, ...children));
+};
+
+/**
+ * Loads a component export from a Vite browser module.
+ *
+ * The component identifier consists of a browser-resolvable module URL,
+ * followed by `#` and the exported component name. The special name
+ * `default` selects the default export.
+ *
+ * @param componentId The module URL and export name.
+ * @returns The resolved React component.
+ */
+const loadClientComponent = async (componentId: string): Promise<ClientComponentType> => {
+  const separator = componentId.lastIndexOf('#');
+
+  if (separator <= 0 || separator === componentId.length - 1) {
+    throw new Error(`Invalid client component identifier "${componentId}".`);
+  }
+
+  const moduleUrl = componentId.slice(0, separator);
+  const exportName = componentId.slice(separator + 1);
+
+  const loadedModule = (await import(/* @vite-ignore */ moduleUrl)) as Record<string, unknown>;
+  const component = loadedModule[exportName];
+
+  if (!isClientComponentType(component)) {
+    throw new Error(`Export "${exportName}" in "${moduleUrl}" is not a React component.`);
+  }
+
+  return component;
+};
+
+/**
+ * Checks whether a module export is a React component type.
+ *
+ * @param value The value to inspect.
+ * @returns Whether the value can be rendered as a React component.
+ */
+const isClientComponentType = (value: unknown): value is ClientComponentType => {
+  if (typeof value === 'function') {
+    return true;
+  }
+
+  return typeof value === 'object' && value !== null && '$$typeof' in value && typeof value.$$typeof === 'symbol';
 };
 
 /**
