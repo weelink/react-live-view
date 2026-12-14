@@ -76,6 +76,16 @@ const waitForMessage = (socket: WebSocket): Promise<string> =>
     socket.once('close', onClose);
   });
 
+const waitForClose = (socket: WebSocket): Promise<void> =>
+  new Promise((resolveClose) => {
+    if (socket.readyState === WebSocket.CLOSED) {
+      resolveClose();
+      return;
+    }
+
+    socket.once('close', () => resolveClose());
+  });
+
 describe('Node production server adapter', () => {
   beforeAll(async () => {
     fixtureRoot = await mkdtemp(join(testRoot, '.tmp-node-adapter-'));
@@ -196,19 +206,42 @@ describe('Node production server adapter', () => {
         expect(assetResponse.status, `Expected generated asset "${file}" to be served.`).toBe(200);
       }
 
-      socket = new WebSocket(
+      const connectedSocket = new WebSocket(
         `ws://127.0.0.1:${address.port}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`
       );
+      socket = connectedSocket;
 
-      const snapshotPromise = waitForMessage(socket);
+      const snapshotPromise = waitForMessage(connectedSocket);
 
-      await waitForOpen(socket);
+      await waitForOpen(connectedSocket);
 
       const snapshot = JSON.parse(await snapshotPromise) as {
         readonly type: string;
       };
 
       expect(snapshot.type).toBe('host-tree-snapshot');
+
+      const socketClosePromise = waitForClose(connectedSocket);
+      const firstDispose = adapter.dispose();
+      const secondDispose = adapter.dispose();
+
+      expect(secondDispose).toBe(firstDispose);
+
+      await Promise.all([socketClosePromise, firstDispose]);
+
+      expect(connectedSocket.readyState).toBe(WebSocket.CLOSED);
+
+      // Disposing the adapter must not close the host application's HTTP server.
+      expect(server.listening).toBe(true);
+
+      // The adapter no longer handles requests, leaving them to the host server.
+      const responseAfterDispose = await fetch(baseUrl, {
+        headers: {
+          accept: 'text/html',
+        },
+      });
+
+      expect(responseAfterDispose.status).toBe(404);
     } finally {
       socket?.terminate();
 

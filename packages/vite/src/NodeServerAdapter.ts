@@ -112,7 +112,8 @@ export interface NodeServerAdapter {
   /**
    * Disposes the document runtime and WebSocket resources.
    *
-   * The HTTP server itself remains owned by the application.
+   * Concurrent calls share the same cleanup operation. The HTTP server
+   * itself remains owned by the application.
    *
    * @returns A Promise that resolves when adapter cleanup has completed.
    */
@@ -185,7 +186,7 @@ const loadClientManifest = async (manifestPath: string): Promise<ClientManifest>
 /**
  * Resolves the browser entry and its stylesheets from the client manifest.
  *
- * @param manifest The parsed Vite client manifest.
+ * @param manifest The parsed client manifest.
  * @returns The browser entry file and its stylesheet files.
  */
 const resolveClientEntry = (
@@ -239,7 +240,7 @@ const resolveClientEntry = (
 /**
  * Creates a lookup of generated files that the adapter is allowed to serve.
  *
- * @param manifest The parsed Vite client manifest.
+ * @param manifest The parsed client manifest.
  * @returns A map keyed by the generated asset's URL path.
  */
 const createAssetMap = (manifest: ClientManifest, assetPrefix: string): ReadonlyMap<string, Asset> => {
@@ -423,6 +424,52 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
   const webSocketServer = new WebSocketServer({ noServer: true });
 
   let disposed = false;
+  let disposePromise: Promise<void> | undefined;
+
+  const dispose = (): Promise<void> => {
+    if (disposePromise !== undefined) {
+      return disposePromise;
+    }
+
+    disposed = true;
+
+    options.server.off('upgrade', handleUpgrade);
+    options.server.off('close', onServerClose);
+
+    disposePromise = (async () => {
+      try {
+        for (const client of webSocketServer.clients) {
+          try {
+            client.terminate();
+          } catch (error) {
+            reportError(error);
+          }
+        }
+
+        try {
+          await new Promise<void>((resolveClose, rejectClose) => {
+            webSocketServer.close((error) => {
+              if (error !== undefined) {
+                rejectClose(error);
+              } else {
+                resolveClose();
+              }
+            });
+          });
+        } catch (error) {
+          reportError(error);
+        }
+      } finally {
+        try {
+          await handler.dispose();
+        } catch (error) {
+          reportError(error);
+        }
+      }
+    })();
+
+    return disposePromise;
+  };
 
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     let url: URL;
@@ -472,31 +519,6 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
 
   options.server.on('upgrade', handleUpgrade);
   options.server.once('close', onServerClose);
-
-  const dispose = async (): Promise<void> => {
-    if (disposed) {
-      return;
-    }
-
-    disposed = true;
-
-    options.server.off('upgrade', handleUpgrade);
-    options.server.off('close', onServerClose);
-
-    for (const client of webSocketServer.clients) {
-      client.terminate();
-    }
-
-    await new Promise<void>((resolveClose) => {
-      webSocketServer.close(() => resolveClose());
-    });
-
-    try {
-      await handler.dispose();
-    } catch (error) {
-      reportError(error);
-    }
-  };
 
   const handleAssetRequest = async (url: URL, request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const asset = assets.get(url.pathname);
