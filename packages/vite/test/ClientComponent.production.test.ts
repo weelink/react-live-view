@@ -1,12 +1,15 @@
-import { readdir, readFile, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBuilder } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import reactLiveView from '../src/index.js';
 
-const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
-const outputRoot = resolve(fixtureRoot, 'dist');
+const sourceFixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
+const testRoot = fileURLToPath(new URL('./', import.meta.url));
+
+let fixtureRoot: string;
+let outputRoot: string;
 
 const readFilesRecursively = async (directory: string): Promise<readonly string[]> => {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -24,11 +27,17 @@ const readFilesRecursively = async (directory: string): Promise<readonly string[
 
 describe('React Live View production build', () => {
   beforeAll(async () => {
+    fixtureRoot = await mkdtemp(join(testRoot, '.tmp-production-build-'));
+    await cp(sourceFixtureRoot, fixtureRoot, { recursive: true });
+
+    outputRoot = resolve(fixtureRoot, 'dist');
     await rm(outputRoot, { recursive: true, force: true });
   });
 
   afterAll(async () => {
-    await rm(outputRoot, { recursive: true, force: true });
+    if (fixtureRoot !== undefined) {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
   });
 
   it('builds the server and browser bundles with the discovered client components', async () => {

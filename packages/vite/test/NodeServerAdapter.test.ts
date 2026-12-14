@@ -1,7 +1,7 @@
-import { readdir, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { createBuilder } from 'vite';
@@ -10,8 +10,11 @@ import { WebSocket } from 'ws';
 import reactLiveView from '../src/index.js';
 import { createNodeServerAdapter } from '../src/NodeServerAdapter.js';
 
-const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
-const outputRoot = resolve(fixtureRoot, 'dist');
+const sourceFixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
+const testRoot = fileURLToPath(new URL('./', import.meta.url));
+
+let fixtureRoot: string;
+let outputRoot: string;
 
 interface ManifestEntry {
   readonly file: string;
@@ -23,20 +26,6 @@ interface ManifestEntry {
 interface BootstrapPayload {
   readonly sessionId: string;
 }
-
-const readFilesRecursively = async (directory: string): Promise<readonly string[]> => {
-  const entries = await readdir(directory, { withFileTypes: true });
-
-  const files = await Promise.all(
-    entries.map(async (entry) => {
-      const path = resolve(directory, entry.name);
-
-      return entry.isDirectory() ? readFilesRecursively(path) : [path];
-    })
-  );
-
-  return files.flat();
-};
 
 const waitForOpen = (socket: WebSocket): Promise<void> =>
   new Promise((resolveOpen, reject) => {
@@ -89,6 +78,10 @@ const waitForMessage = (socket: WebSocket): Promise<string> =>
 
 describe('Node production server adapter', () => {
   beforeAll(async () => {
+    fixtureRoot = await mkdtemp(join(testRoot, '.tmp-node-adapter-'));
+    await cp(sourceFixtureRoot, fixtureRoot, { recursive: true });
+
+    outputRoot = resolve(fixtureRoot, 'dist');
     await rm(outputRoot, { recursive: true, force: true });
 
     const builder = await createBuilder({
@@ -106,7 +99,9 @@ describe('Node production server adapter', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await rm(outputRoot, { recursive: true, force: true });
+    if (fixtureRoot !== undefined) {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
   });
 
   it('serves the production document and assets and accepts browser Sessions', async () => {
