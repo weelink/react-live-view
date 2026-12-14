@@ -7,11 +7,24 @@ import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from './
  */
 export type HostNodeEventHandlerFactory = (node: ElementNodeSnapshot) => Readonly<Record<string, unknown>>;
 
+/**
+ * Resolves a stable client component identifier to its React component.
+ *
+ * The Vite integration can provide a resolver backed by its generated
+ * production component registry. When omitted, the runtime uses its
+ * development module loader.
+ *
+ * @param componentId The stable client component identifier.
+ * @returns The resolved React component.
+ */
+export type ClientComponentResolver = (componentId: string) => Promise<ComponentType<Record<string, unknown>>>;
+
 type ClientComponentType = ComponentType<Record<string, unknown>>;
 
 interface ClientComponentProjectionProps {
   readonly node: Extract<HostNodeSnapshot, { readonly type: 'client-component' }>;
   readonly createEventHandlers?: HostNodeEventHandlerFactory;
+  readonly clientComponentResolver?: ClientComponentResolver;
   readonly includeNodeId: boolean;
 }
 
@@ -43,12 +56,14 @@ export const projectHostTreeSnapshot = (snapshot: HostTreeSnapshot): ReactNode =
  * @param snapshot The immutable document Host Tree snapshot.
  * @param bootstrapScriptContent The serialized bootstrap JSON.
  * @param createEventHandlers Optional factory for browser event handlers.
+ * @param clientComponentResolver Optional resolver for client component modules.
  * @returns The complete React document tree.
  */
 export const projectHostTreeDocument = (
   snapshot: HostTreeSnapshot,
   bootstrapScriptContent: string,
-  createEventHandlers?: HostNodeEventHandlerFactory
+  createEventHandlers?: HostNodeEventHandlerFactory,
+  clientComponentResolver?: ClientComponentResolver
 ): ReactNode => {
   const [htmlNode] = snapshot.root;
 
@@ -80,11 +95,16 @@ export const projectHostTreeDocument = (
   const body = createElement(
     'body',
     bodyNode.props,
-    ...bodyNode.children.map((node) => projectDocumentNode(node, createEventHandlers)),
+    ...bodyNode.children.map((node) => projectDocumentNode(node, createEventHandlers, clientComponentResolver)),
     bootstrapScript
   );
 
-  return createElement('html', htmlNode.props, projectDocumentNode(headNode, createEventHandlers), body);
+  return createElement(
+    'html',
+    htmlNode.props,
+    projectDocumentNode(headNode, createEventHandlers, clientComponentResolver),
+    body
+  );
 };
 
 /**
@@ -98,7 +118,7 @@ export const projectHostTreeDocument = (
 export const projectHostNodeSnapshot = (
   node: HostNodeSnapshot,
   createEventHandlers?: HostNodeEventHandlerFactory
-): ReactNode => projectNode(node, createEventHandlers, false);
+): ReactNode => projectNode(node, createEventHandlers, undefined, false);
 
 /**
  * Projects a node as part of a complete document.
@@ -108,22 +128,28 @@ export const projectHostNodeSnapshot = (
  *
  * @param node The node to project.
  * @param createEventHandlers Optional factory for browser event handlers.
+ * @param clientComponentResolver Optional resolver for client component modules.
  * @returns The corresponding React node.
  */
-const projectDocumentNode = (node: HostNodeSnapshot, createEventHandlers?: HostNodeEventHandlerFactory): ReactNode =>
-  projectNode(node, createEventHandlers, true);
+const projectDocumentNode = (
+  node: HostNodeSnapshot,
+  createEventHandlers?: HostNodeEventHandlerFactory,
+  clientComponentResolver?: ClientComponentResolver
+): ReactNode => projectNode(node, createEventHandlers, clientComponentResolver, true);
 
 /**
  * Projects a Host Tree node with optional document-specific metadata.
  *
  * @param node The node to project.
  * @param createEventHandlers Optional factory for browser event handlers.
+ * @param clientComponentResolver Optional resolver for client component modules.
  * @param includeNodeId Whether to add the framework node identifier.
  * @returns The corresponding React node.
  */
 const projectNode = (
   node: HostNodeSnapshot,
   createEventHandlers: HostNodeEventHandlerFactory | undefined,
+  clientComponentResolver: ClientComponentResolver | undefined,
   includeNodeId: boolean
 ): ReactNode => {
   if (node.type === 'text') {
@@ -135,6 +161,7 @@ const projectNode = (
       key: node.id,
       node,
       createEventHandlers,
+      clientComponentResolver,
       includeNodeId,
     });
   }
@@ -156,7 +183,7 @@ const projectNode = (
   return createElement(
     node.tagName,
     props,
-    ...node.children.map((child) => projectNode(child, createEventHandlers, includeNodeId))
+    ...node.children.map((child) => projectNode(child, createEventHandlers, clientComponentResolver, includeNodeId))
   );
 };
 
@@ -173,6 +200,7 @@ const projectNode = (
 const ClientComponentProjection = ({
   node,
   createEventHandlers,
+  clientComponentResolver,
   includeNodeId,
 }: ClientComponentProjectionProps): ReactNode => {
   const [loaded, setLoaded] = useState<LoadedClientComponent>();
@@ -182,7 +210,9 @@ const ClientComponentProjection = ({
 
     setLoaded(undefined);
 
-    void loadClientComponent(node.componentId)
+    const resolveComponent = clientComponentResolver ?? loadClientComponent;
+
+    void resolveComponent(node.componentId)
       .then((component) => {
         if (!cancelled) {
           setLoaded({
@@ -198,9 +228,11 @@ const ClientComponentProjection = ({
     return () => {
       cancelled = true;
     };
-  }, [node.componentId]);
+  }, [node.componentId, clientComponentResolver]);
 
-  const children = node.children.map((child) => projectNode(child, createEventHandlers, includeNodeId));
+  const children = node.children.map((child) =>
+    projectNode(child, createEventHandlers, clientComponentResolver, includeNodeId)
+  );
 
   if (loaded?.componentId !== node.componentId) {
     return createElement(Fragment, null, ...children);

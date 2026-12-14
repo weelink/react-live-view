@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useSyncExternalStore } from 'react';
 
 import type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
-import { projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
+import { type ClientComponentResolver, projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
 import type { HostTreeStore } from './HostTreeStore.js';
 import { createRemoteEventHandler } from './RemoteEventAdapter.js';
 
@@ -21,6 +21,13 @@ export interface HostTreeViewProps {
 
   /** Sends browser events to the server runtime. */
   readonly onEvent: (message: ClientEventMessage) => void;
+
+  /**
+   * Resolves stable client component identifiers.
+   *
+   * When omitted, the runtime uses its development module loader.
+   */
+  readonly clientComponentResolver?: ClientComponentResolver;
 }
 
 /**
@@ -29,7 +36,7 @@ export interface HostTreeViewProps {
  * React DOM remains the sole owner of DOM mutations. The component subscribes
  * to the HostTreeStore and installs remote event handlers on projected nodes.
  *
- * @param props The store, bootstrap data, and event transport callback.
+ * @param props The store, bootstrap data, event transport, and optional component resolver.
  * @returns The projected complete HTML document.
  */
 export const HostTreeView = ({
@@ -37,6 +44,7 @@ export const HostTreeView = ({
   serverSnapshot,
   bootstrapScriptContent,
   onEvent,
+  clientComponentResolver,
 }: HostTreeViewProps): ReactNode => {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, () => serverSnapshot);
 
@@ -51,5 +59,5 @@ export const HostTreeView = ({
     [onEvent]
   );
 
-  return projectHostTreeDocument(snapshot, bootstrapScriptContent, createEventHandlers);
+  return projectHostTreeDocument(snapshot, bootstrapScriptContent, createEventHandlers, clientComponentResolver);
 };
