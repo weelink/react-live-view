@@ -134,6 +134,7 @@ export class SessionFactory extends Context.Service<
             const renderer = yield* Effect.acquireRelease(
               Effect.sync(() =>
                 createReactRenderer({
+                  syncBindingRegistry: syncBindings,
                   onCommit: publishCommit,
                   onError: (error) => reportError('An unexpected Session runtime error occurred.', error),
                 })

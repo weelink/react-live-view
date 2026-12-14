@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
 import ReactReconciler from 'react-reconciler';
-
 import type { RemoteEventPayload } from '../protocol/RemoteEventSchema.js';
+import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
+import { SyncBindingRuntimeContext } from '../sync-state/SyncBindingRuntimeContext.js';
 import type { HostChildInstance, HostContainer, HostElementInstance, HostTextInstance } from './HostInstance.js';
 import { makeHostContainer } from './HostInstance.js';
 import type { HostNodeId } from './HostNode.js';
@@ -42,6 +43,9 @@ export interface ReactRendererOptions {
    * Called when React reports an uncaught or recoverable renderer error.
    */
   readonly onError?: (error: unknown) => void;
+
+  /** The Session-owned registry for synchronized state bindings. */
+  readonly syncBindingRegistry?: SyncBindingRegistryService;
 }
 
 /**
@@ -162,8 +166,21 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
     null
   );
 
+  const syncBindingRuntime =
+    options.syncBindingRegistry === undefined
+      ? undefined
+      : {
+          registry: options.syncBindingRegistry,
+          onError: options.onError,
+        };
+
   const render = (element: ReactNode): void => {
-    reconciler.updateContainerSync(element, root, null, null);
+    const renderedElement =
+      syncBindingRuntime === undefined
+        ? element
+        : createElement(SyncBindingRuntimeContext.Provider, { value: syncBindingRuntime }, element);
+
+    reconciler.updateContainerSync(renderedElement, root, null, null);
     reconciler.flushSyncWork();
   };
 
