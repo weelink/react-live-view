@@ -6,6 +6,7 @@ import { createDocumentHandler, type DocumentHandler } from '@react-live-view/ru
 import type { ComponentType } from 'react';
 import { type HtmlTagDescriptor, isRunnableDevEnvironment, type Plugin, type ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
+import { createClientComponentRegistrySource } from './ClientComponentRegistry.js';
 import {
   type ClientComponentExport,
   type ClientComponentModuleAst,
@@ -23,6 +24,8 @@ import { createWebSocketTransport } from './WebSocketTransport.js';
 const virtualClientModuleId = 'virtual:react-live-view/client';
 const resolvedVirtualClientModuleId = `\0${virtualClientModuleId}`;
 const virtualClientModuleUrl = `/@id/__x00__${virtualClientModuleId}`;
+const virtualClientComponentsModuleId = 'virtual:react-live-view/client-components';
+const resolvedVirtualClientComponentsModuleId = `\0${virtualClientComponentsModuleId}`;
 
 const normalizeModuleId = (id: string): string => id.split('?')[0]!.replaceAll('\\', '/');
 
@@ -310,21 +313,32 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
         return resolvedVirtualClientModuleId;
       }
 
+      if (id === virtualClientComponentsModuleId) {
+        return resolvedVirtualClientComponentsModuleId;
+      }
+
       return null;
     },
 
     load(id) {
+      if (id === resolvedVirtualClientComponentsModuleId) {
+        return createClientComponentRegistrySource(
+          [...clientComponentExports.values()].flatMap((moduleExports) => [...moduleExports.values()])
+        );
+      }
+
       if (id !== resolvedVirtualClientModuleId) {
         return null;
       }
 
       return [
         `import RefreshRuntime from 'react-refresh/runtime';`,
+        `import { resolveClientComponent } from 'virtual:react-live-view/client-components';`,
         `RefreshRuntime.injectIntoGlobalHook(window);`,
-        `window.$RefreshReg$ = () => {};`,
+        'window.$RefreshReg$ = () => {};',
         `window.$RefreshSig$ = () => (type) => type;`,
         `void import('@react-live-view/vite/client')`,
-        `  .then(({ startBrowserSession }) => startBrowserSession())`,
+        '  .then(({ startBrowserSession }) => startBrowserSession({ clientComponentResolver: resolveClientComponent }))',
         `  .catch((error) => {`,
         `    console.error('%c❌ [react-live-view] %cFailed to start browser session.', 'font-weight: bold; color: #2563eb;', 'color: inherit', error);`,
         `  });`,

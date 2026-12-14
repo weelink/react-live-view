@@ -9,6 +9,7 @@ import {
   validateHostTreeSnapshot,
 } from '@react-live-view/runtime/client';
 import { Effect, Exit, Scope } from 'effect';
+import type { ComponentType } from 'react';
 import { createElement } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 
@@ -20,6 +21,14 @@ export interface BrowserSessionOptions {
    * @defaultValue `/__rlv/ws`
    */
   readonly webSocketPath?: string;
+
+  /**
+   * Resolves a stable client component identifier to its React component.
+   *
+   * The Vite integration supplies a generated registry in production.
+   * When omitted, the runtime uses its development module loader.
+   */
+  readonly clientComponentResolver?: (componentId: string) => Promise<ComponentType<Record<string, unknown>>>;
 
   /** Receives initialization, protocol, and connection errors. */
   readonly onError?: (error: Error) => void;
@@ -464,6 +473,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         store,
         serverSnapshot: bootstrap.hostTree,
         bootstrapScriptContent,
+        clientComponentResolver: options.clientComponentResolver,
         onEvent: (message: ClientEventMessage) => transport.send(message),
       })
     );

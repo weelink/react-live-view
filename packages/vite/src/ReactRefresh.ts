@@ -178,6 +178,7 @@ const transformRefreshModule = async (
     '    hasExports = true;',
     '    const value = nextExports[key];',
     '    if (!__rlvIsLikelyComponentType(value) && previousExports[key] !== value) {',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: This is a false positive
     '      return `Could not Fast Refresh ("${key}" export is incompatible)`;',
     '    }',
     '  }',
