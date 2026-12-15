@@ -147,6 +147,24 @@ The current implementation supports default and named exports. Props must be ser
 
 See the [`@react-live-view/vite` documentation](packages/vite/README.md) for details.
 
+## Synchronized state
+
+`useSyncState` provides state bindings shared between the server and browser runtimes.
+
+Corresponding hooks use the same explicit binding ID to refer to the same state:
+
+```tsx
+const [value, setValue] = useSyncState(0, {
+  id: 'application:counter',
+});
+```
+
+The runtime assigns an owner and replica role to each binding. The owner maintains the authoritative value. Changes made by a replica are proposed to the owner, which accepts valid proposals and publishes the resulting state.
+
+This is separate from local state-management libraries such as Zustand or Jotai. Those libraries can continue to manage state within their own runtime; `useSyncState` provides the synchronization boundary between runtimes.
+
+See the [`@react-live-view/runtime` documentation](packages/runtime/README.md#synchronized-state) for details.
+
 ## Production
 
 The Vite integration provides separate production builds for the server and browser.
@@ -178,6 +196,7 @@ See the [production integration guide](packages/vite/README.md#production) for a
 - React Fast Refresh with server-side component state preservation.
 - `"use client"` module boundary with browser-loaded Client Components.
 - Default and named Client Component exports.
+- Synchronized state bindings between server and browser runtimes through `useSyncState`.
 - Browser integration tests using Chromium.
 - Protocol validation and serialization using Effect Schema.
 
@@ -185,12 +204,9 @@ See the [production integration guide](packages/vite/README.md#production) for a
 
 The framework is still under active development.
 
-Not yet included:
-
-- Synchronized state through `useSyncState`.
-- A framework-level routing and navigation integration.
-- Multiple simultaneous connections per Session.
-- Advanced backpressure and operational safeguards.
+- A framework-level routing and navigation integration is not yet provided.
+- Multiple simultaneous connections per Session are not supported.
+- Advanced backpressure and operational safeguards are not implemented.
 
 ## Architecture
 

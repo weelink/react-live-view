@@ -114,6 +114,76 @@ await handler.dispose();
 
 This closes the application runtime and the Sessions it owns.
 
+## Synchronized state
+
+The runtime exports `useSyncState` for sharing state between corresponding components in the server and browser runtimes.
+
+```tsx
+import { useSyncState } from '@react-live-view/runtime';
+
+function ServerComponent() {
+  const [count, setCount] = useSyncState(0, {
+    id: 'application:counter',
+  });
+
+  return (
+    <main>
+      <p>Count: {count}</p>
+      <button onClick={() => setCount((value) => value + 1)}>Increment</button>
+    </main>
+  );
+}
+```
+
+A corresponding Client Component imports the hook from the browser entry point:
+
+```tsx
+'use client';
+
+import { useSyncState } from '@react-live-view/runtime/client';
+
+export function CounterDisplay() {
+  const [count, setCount] = useSyncState(0, {
+    id: 'application:counter',
+  });
+
+  return <button onClick={() => setCount((value) => value + 1)}>Count: {count}</button>;
+}
+```
+
+Both hooks use the same binding ID to identify the shared state. IDs must be unique within a Session.
+
+### **Ownership and synchronization**
+
+Each binding has an owner and a replica:
+
+- The owner maintains the authoritative state and revision.
+- The replica maintains a local snapshot and can optimistically propose changes.
+- The owner accepts proposals based on the revision they were created from.
+- Accepted changes advance the authoritative revision and are published to replicas.
+- Stale proposals are rejected.
+
+The runtime handles this synchronization lifecycle. Components use the familiar React state API and do not need to manage protocol messages or revisions themselves.
+
+### **API**
+
+```typescript
+useSyncState<T>(
+  initialValue: T,
+  options?: SyncStateOptions,
+): [T, Dispatch<SetStateAction<T>>];
+```
+
+`SyncStateOptions`:
+
+| Option | Type     | Description                                               |
+| ------ | -------- | --------------------------------------------------------- |
+| `id`   | `string` | Optional stable identifier shared by corresponding hooks. |
+
+When no ID is provided, the runtime generates a unique identifier for that hook. Use an explicit ID when separate components must refer to the same binding.
+
+The setter accepts either a value or an updater function, following React's `useState` conventions.
+
 ## Renderer API
 
 For lower-level integrations, the package also exports `createReactRenderer`.
@@ -180,7 +250,6 @@ The protocol is versioned. The server and browser runtime must use compatible ve
 
 - Production server adapters are not yet provided.
 - Production Client Component chunk resolution is not implemented.
-- Synchronized state through `useSyncState` is not implemented.
 - Multiple simultaneous connections per Session are not supported.
 - Advanced backpressure and operational safeguards are not implemented.
 

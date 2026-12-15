@@ -299,6 +299,38 @@ Current boundary behavior:
 
 Both development and production builds support this boundary.
 
+## Synchronized state
+
+React Live View provides `useSyncState` to synchronize state between components running in the server and browser runtimes.
+
+The hook is available from the runtime package. Server Components import it from the main entry point:
+
+```tsx
+import { useSyncState } from '@react-live-view/runtime';
+```
+
+Client Components import it from the browser entry point:
+
+```typescript
+import { useSyncState } from '@react-live-view/runtime/client';
+```
+
+Corresponding hooks use the same explicit ID:
+
+```typescript
+const [value, setValue] = useSyncState(0, {
+  id: 'application:counter',
+});
+```
+
+The synchronization runtime assigns an owner and a replica to each binding. The owner maintains the authoritative state. A replica can make optimistic local changes, which are proposed to the owner. The owner validates proposals against the current revision and publishes accepted changes.
+
+This allows server-rendered UI to respond to state changes originating in browser components without requiring application code to implement its own synchronization protocol.
+
+`useSyncState` complements local state-management libraries such as Jotai and Zustand. Those libraries can manage state within a runtime; `useSyncState` connects corresponding state across the server/browser boundary.
+
+See the [`@react-live-view/runtime` documentation](../runtime/README.md#synchronized-state) for the API details.
+
 ## Development behavior
 
 ### Server-side rendering
@@ -339,7 +371,6 @@ When Fast Refresh cannot handle an update, the plugin falls back to a full reloa
 
 ## Current limitations
 
-- Synchronized state through `useSyncState` is not implemented.
 - Multiple simultaneous connections per Session are not supported.
 - Advanced backpressure and operational safeguards are not implemented.
 - The production Node adapter currently targets Node.js HTTP servers.
