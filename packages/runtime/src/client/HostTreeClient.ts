@@ -1,15 +1,20 @@
 import type {
   ClientEventMessage,
-  HostTreeCommitMessage,
-  HostTreeSnapshotMessage,
+  ProtocolMessage,
   RequestHostTreeSnapshotMessage,
+  SyncBindingRegisterMessage,
+  SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
 import { decodeProtocolMessage, PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 import { decodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
 import type { HostTreeApplyResult, HostTreeStore } from './HostTreeStore.js';
 
 /** Messages that the browser may send to the server. */
-export type HostTreeClientOutboundMessage = ClientEventMessage | RequestHostTreeSnapshotMessage;
+export type HostTreeClientOutboundMessage =
+  | ClientEventMessage
+  | RequestHostTreeSnapshotMessage
+  | SyncBindingRegisterMessage
+  | SyncBindingUnregisterMessage;
 
 /** Transport capability required by the Host Tree client. */
 export interface HostTreeClientTransport {
@@ -99,14 +104,7 @@ export class HostTreeClient {
     return this.processMessage(decoded.value);
   }
 
-  private processMessage(
-    message:
-      | HostTreeSnapshotMessage
-      | HostTreeCommitMessage
-      | { readonly type: 'client-event' }
-      | { readonly type: 'request-host-tree-snapshot' }
-      | { readonly type: 'session-expired' }
-  ): HostTreeClientResult {
+  private processMessage(message: ProtocolMessage): HostTreeClientResult {
     switch (message.type) {
       case 'host-tree-snapshot': {
         try {

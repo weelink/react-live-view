@@ -1,6 +1,10 @@
 import type { Effect, Scope } from 'effect';
 
-import type { ClientEventMessage } from '../protocol/MessageSchema.js';
+import type {
+  ClientEventMessage,
+  SyncBindingRegisterMessage,
+  SyncBindingUnregisterMessage,
+} from '../protocol/MessageSchema.js';
 import type { ReactRenderer } from '../renderer/ReactRenderer.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
 import type { SessionConnection, SessionConnectionLease } from './SessionConnection.js';
@@ -65,13 +69,26 @@ export interface Session {
   /**
    * Dispatches a browser event only if its connection is still active.
    *
-   * The handler is started without waiting for its asynchronous completion.
-   * Any Promise returned by the handler is supervised by the Session scope.
-   *
    * @param message The validated client event message.
    * @param lease The lease of the connection that supplied the event.
    * @returns An Effect that performs the dispatch and starts any asynchronous
    * handler work in the Session scope.
    */
   readonly dispatchEvent: (message: ClientEventMessage, lease: SessionConnectionLease) => Effect.Effect<void>;
+
+  /**
+   * Registers a browser-owned binding as a replica in this Session.
+   *
+   * @param message The validated browser-owned binding registration.
+   * @param lease The lease of the connection that supplied the registration.
+   */
+  readonly registerRemoteSyncBinding?: (message: SyncBindingRegisterMessage, lease: SessionConnectionLease) => void;
+
+  /**
+   * Removes a browser-owned replica from this Session.
+   *
+   * @param message The validated browser-owned binding unregistration.
+   * @param lease The lease of the connection that supplied the unregistration.
+   */
+  readonly unregisterRemoteSyncBinding?: (message: SyncBindingUnregisterMessage, lease: SessionConnectionLease) => void;
 }

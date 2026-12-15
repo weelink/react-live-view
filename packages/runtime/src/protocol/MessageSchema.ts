@@ -108,6 +108,31 @@ export const RequestHostTreeSnapshotMessageSchema = Schema.Struct({
 });
 
 /**
+ * Registers an owner binding on the opposite runtime.
+ *
+ * The `owner` field identifies which runtime owns the authoritative value.
+ * The receiver creates or updates a replica for this binding.
+ */
+export const SyncBindingRegisterMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('sync-binding-register'),
+  bindingId: Schema.String,
+  owner: Schema.Literals(['server', 'browser']),
+  revision: Schema.Finite,
+  value: SerializableValueSchema,
+});
+
+/**
+ * Removes a previously registered remote binding.
+ */
+export const SyncBindingUnregisterMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('sync-binding-unregister'),
+  bindingId: Schema.String,
+  owner: Schema.Literals(['server', 'browser']),
+});
+
+/**
  * Union of all messages supported by the initial protocol.
  */
 export const ProtocolMessageSchema = Schema.Union([
@@ -116,6 +141,8 @@ export const ProtocolMessageSchema = Schema.Union([
   SessionExpiredMessageSchema,
   HostTreeCommitMessageSchema,
   RequestHostTreeSnapshotMessageSchema,
+  SyncBindingRegisterMessageSchema,
+  SyncBindingUnregisterMessageSchema,
 ]);
 
 /** A message supported by the initial client-server protocol. */
@@ -135,6 +162,12 @@ export type HostTreeCommitMessage = typeof HostTreeCommitMessageSchema.Type;
 
 /** A browser-to-server snapshot request message. */
 export type RequestHostTreeSnapshotMessage = typeof RequestHostTreeSnapshotMessageSchema.Type;
+
+/** A synchronized state binding registration message. */
+export type SyncBindingRegisterMessage = typeof SyncBindingRegisterMessageSchema.Type;
+
+/** A synchronized state binding unregistration message. */
+export type SyncBindingUnregisterMessage = typeof SyncBindingUnregisterMessageSchema.Type;
 
 /**
  * Result of decoding an untrusted protocol message.
@@ -189,6 +222,17 @@ export const decodeProtocolMessage = (input: unknown): ProtocolDecodeResult<Prot
         }
       }
     }
+  }
+
+  if (
+    (message.type === 'sync-binding-register' && message.revision < 0) ||
+    (message.type === 'host-tree-snapshot' && message.hostRevision < 0) ||
+    (message.type === 'host-tree-commit' && message.hostRevision < 0)
+  ) {
+    return {
+      ok: false,
+      error: new Error('Protocol revisions must be non-negative.'),
+    };
   }
 
   return {

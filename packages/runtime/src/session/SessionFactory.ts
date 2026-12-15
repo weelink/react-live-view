@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { Context, Effect, Layer, Scope } from 'effect';
+import { Context, Effect, Layer, Option, Scope } from 'effect';
 
-import type { ClientEventMessage } from '../protocol/MessageSchema.js';
+import type {
+  ClientEventMessage,
+  SyncBindingRegisterMessage,
+  SyncBindingUnregisterMessage,
+} from '../protocol/MessageSchema.js';
 import { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 import type { HostTree } from '../renderer/HostTree.js';
 import { diffHostTreeSnapshots } from '../renderer/HostTreeDiff.js';
 import type { HostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { createReactRenderer } from '../renderer/ReactRenderer.js';
+import { SyncBinding, type SyncBindingLifecycle } from '../sync-state/SyncBinding.js';
+import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 import { SyncBindingRegistry } from '../sync-state/SyncBindingRegistry.js';
 import type { Session } from './Session.js';
 import type { SessionConnection, SessionConnectionLease, SessionServerMessage } from './SessionConnection.js';
@@ -21,32 +27,33 @@ interface ActiveConnection {
 
 type ErrorReporter = (message: string, error: unknown) => void;
 
+const createBindingRegisterMessage = (binding: SyncBindingLifecycle): SyncBindingRegisterMessage => {
+  const snapshot = binding.getSnapshot();
+
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    type: 'sync-binding-register',
+    bindingId: binding.id,
+    owner: 'server',
+    revision: snapshot.revision,
+    value: snapshot.value as SyncBindingRegisterMessage['value'],
+  };
+};
+
 /**
  * Creates and initializes the application resources owned by a session.
- *
- * The factory runs inside the session's scope. Resources acquired by its
- * effect therefore remain alive until that session is closed.
  *
  * @internal
  */
 export class SessionFactory extends Context.Service<
   SessionFactory,
   {
-    /**
-     * Initializes a session.
-     *
-     * @param id The identifier assigned to the new session.
-     * @returns The initialized session.
-     */
+    /** Initializes a session. */
     readonly make: (id: SessionId) => Effect.Effect<Session, unknown, Scope.Scope>;
   }
 >()('@react-live-view/runtime/SessionFactory') {
   /**
-   * Provides the default session factory with a supplied error reporter.
-   *
-   * Renderer callbacks remain synchronous, but all errors they encounter
-   * are forwarded to the supplied reporter with their diagnostic context.
-   * Asynchronous event-handler failures use the same reporting path.
+   * Provides the session factory with a supplied error reporter.
    *
    * @param onError Receives a diagnostic message and the original error.
    * @returns A layer providing the session factory.
@@ -74,13 +81,6 @@ export class SessionFactory extends Context.Service<
               }
             };
 
-            const createSnapshotMessage = () => ({
-              protocolVersion: 1 as const,
-              type: 'host-tree-snapshot' as const,
-              hostRevision,
-              snapshot: lastSnapshot!,
-            });
-
             const sendToConnection = (active: ActiveConnection, message: SessionServerMessage): void => {
               try {
                 active.connection.send(message);
@@ -94,6 +94,25 @@ export class SessionFactory extends Context.Service<
               }
             };
 
+            const createSnapshotMessage = (): SessionServerMessage => ({
+              protocolVersion: PROTOCOL_VERSION,
+              type: 'host-tree-snapshot' as const,
+              hostRevision,
+              snapshot: lastSnapshot!,
+            });
+
+            const sendServerOwnedBindings = (active: ActiveConnection): void => {
+              const bindings = Effect.runSync(syncBindings.getBindings());
+
+              for (const binding of bindings) {
+                if (binding.role !== 'owner') {
+                  continue;
+                }
+
+                sendToConnection(active, createBindingRegisterMessage(binding));
+              }
+            };
+
             const publishCommit = (tree: HostTree): void => {
               try {
                 const nextSnapshot = createHostTreeSnapshot(tree);
@@ -104,7 +123,6 @@ export class SessionFactory extends Context.Service<
                 }
 
                 const mutations = diffHostTreeSnapshots(lastSnapshot, nextSnapshot);
-
                 lastSnapshot = nextSnapshot;
 
                 if (mutations.length === 0) {
@@ -115,19 +133,60 @@ export class SessionFactory extends Context.Service<
 
                 const active = activeConnection;
 
-                if (active === undefined) {
-                  return;
+                if (active !== undefined) {
+                  sendToConnection(active, {
+                    protocolVersion: PROTOCOL_VERSION,
+                    type: 'host-tree-commit',
+                    commitId: randomUUID(),
+                    hostRevision,
+                    mutations,
+                  });
                 }
-
-                sendToConnection(active, {
-                  protocolVersion: PROTOCOL_VERSION,
-                  type: 'host-tree-commit',
-                  commitId: randomUUID(),
-                  hostRevision,
-                  mutations,
-                });
               } catch (error) {
                 reportError('Failed to deliver a Session Host Tree update.', error);
+              }
+            };
+
+            const onSyncBindingRegister = (registration: {
+              readonly id: SyncBindingId;
+              readonly snapshot: { readonly value: unknown; readonly revision: number };
+            }): void => {
+              const active = activeConnection;
+
+              if (active === undefined) {
+                return;
+              }
+
+              try {
+                sendToConnection(active, {
+                  protocolVersion: PROTOCOL_VERSION,
+                  type: 'sync-binding-register',
+                  bindingId: registration.id,
+                  owner: 'server',
+                  revision: registration.snapshot.revision,
+                  value: registration.snapshot.value as SyncBindingRegisterMessage['value'],
+                });
+              } catch (error) {
+                reportError('Failed to register a server-owned synchronized state binding.', error);
+              }
+            };
+
+            const onSyncBindingUnregister = (bindingId: SyncBindingId): void => {
+              const active = activeConnection;
+
+              if (active === undefined) {
+                return;
+              }
+
+              try {
+                sendToConnection(active, {
+                  protocolVersion: PROTOCOL_VERSION,
+                  type: 'sync-binding-unregister',
+                  bindingId,
+                  owner: 'server',
+                });
+              } catch (error) {
+                reportError('Failed to unregister a server-owned synchronized state binding.', error);
               }
             };
 
@@ -136,6 +195,8 @@ export class SessionFactory extends Context.Service<
                 createReactRenderer({
                   syncBindingRegistry: syncBindings,
                   onCommit: publishCommit,
+                  onSyncBindingRegister,
+                  onSyncBindingUnregister,
                   onError: (error) => reportError('An unexpected Session runtime error occurred.', error),
                 })
               ),
@@ -171,8 +232,6 @@ export class SessionFactory extends Context.Service<
               const lease = makeSessionConnectionLease();
               const active = { lease, connection } satisfies ActiveConnection;
 
-              // Replace the active attachment before closing the old one.
-              // A late cleanup from the old connection cannot detach this one.
               activeConnection = active;
 
               if (previous !== undefined) {
@@ -182,6 +241,7 @@ export class SessionFactory extends Context.Service<
               try {
                 if (activeConnection === active) {
                   sendToConnection(active, createSnapshotMessage());
+                  sendServerOwnedBindings(active);
                 }
               } catch (error) {
                 if (activeConnection === active) {
@@ -206,10 +266,53 @@ export class SessionFactory extends Context.Service<
               closeConnection(active.connection, reportError);
             };
 
+            const registerRemoteSyncBinding = (
+              message: SyncBindingRegisterMessage,
+              lease: SessionConnectionLease
+            ): void => {
+              if (activeConnection?.lease !== lease || message.owner !== 'browser') {
+                return;
+              }
+
+              const bindingId = message.bindingId as SyncBindingId;
+              const existing = Effect.runSync(syncBindings.getBinding(bindingId));
+
+              if (Option.isSome(existing)) {
+                if (existing.value.role !== 'replica') {
+                  throw new Error(`Synchronized state binding "${message.bindingId}" is already owned by the server.`);
+                }
+
+                const binding = existing.value as SyncBinding<unknown>;
+                binding.applyPublication(message.revision, message.value);
+                return;
+              }
+
+              const binding = new SyncBinding(bindingId, message.value, 'replica');
+              binding.applyPublication(message.revision, message.value);
+              Effect.runSync(syncBindings.activate(binding));
+            };
+
+            const unregisterRemoteSyncBinding = (
+              message: SyncBindingUnregisterMessage,
+              lease: SessionConnectionLease
+            ): void => {
+              if (activeConnection?.lease !== lease || message.owner !== 'browser') {
+                return;
+              }
+
+              const bindingId = message.bindingId as SyncBindingId;
+              const existing = Effect.runSync(syncBindings.getBinding(bindingId));
+
+              if (Option.isNone(existing) || existing.value.role !== 'replica') {
+                return;
+              }
+
+              Effect.runSync(syncBindings.deactivate(bindingId));
+            };
+
             const dispatchEvent = (message: ClientEventMessage, lease: SessionConnectionLease): Effect.Effect<void> =>
               Effect.gen(function* () {
                 const result = yield* Effect.sync(() => {
-                  // A replaced connection must not dispatch events into this Session.
                   if (activeConnection?.lease !== lease) {
                     return undefined;
                   }
@@ -237,9 +340,7 @@ export class SessionFactory extends Context.Service<
                   )
                 );
 
-                yield* Effect.forkIn(handlerFiber, scope, {
-                  startImmediately: true,
-                });
+                yield* Effect.forkIn(handlerFiber, scope, { startImmediately: true });
               });
 
             return {
@@ -251,18 +352,14 @@ export class SessionFactory extends Context.Service<
               detachConnection,
               sendSnapshot,
               dispatchEvent,
+              registerRemoteSyncBinding,
+              unregisterRemoteSyncBinding,
             } satisfies Session;
           }),
       })
     );
 
-  /**
-   * Provides the default session factory using console error reporting.
-   *
-   * Internal application handlers should prefer
-   * {@link SessionFactory.layerWithErrorReporter} to route errors through
-   * their configured error handler.
-   */
+  /** Provides the default session factory using console error reporting. */
   static readonly layer = SessionFactory.layerWithErrorReporter((message, error) => {
     console.error(message, error);
   });

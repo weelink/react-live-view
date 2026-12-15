@@ -1,7 +1,16 @@
-import type { HostTreeCommitMessage, HostTreeSnapshotMessage } from '../protocol/MessageSchema.js';
+import type {
+  HostTreeCommitMessage,
+  HostTreeSnapshotMessage,
+  SyncBindingRegisterMessage,
+  SyncBindingUnregisterMessage,
+} from '../protocol/MessageSchema.js';
 
 /** A server-to-client message sent through an active Session connection. */
-export type SessionServerMessage = HostTreeCommitMessage | HostTreeSnapshotMessage;
+export type SessionServerMessage =
+  | HostTreeCommitMessage
+  | HostTreeSnapshotMessage
+  | SyncBindingRegisterMessage
+  | SyncBindingUnregisterMessage;
 
 /**
  * Transport-independent interface for an active Session connection.

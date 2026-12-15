@@ -2,7 +2,9 @@ import { createElement, type ReactNode } from 'react';
 import ReactReconciler from 'react-reconciler';
 import type { RemoteEventPayload } from '../protocol/RemoteEventSchema.js';
 import type { SyncBindingCommit } from '../sync-state/SyncBinding.js';
+import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
+import type { SyncBindingRegistration } from '../sync-state/SyncBindingRuntimeContext.js';
 import { SyncBindingRuntimeContext } from '../sync-state/SyncBindingRuntimeContext.js';
 import type { HostChildInstance, HostContainer, HostElementInstance, HostTextInstance } from './HostInstance.js';
 import { makeHostContainer } from './HostInstance.js';
@@ -35,14 +37,10 @@ export type EventDispatchResult =
  * Options accepted when creating a React renderer.
  */
 export interface ReactRendererOptions {
-  /**
-   * Called after React has completed a commit and the Host Tree is updated.
-   */
+  /** Called after React has completed a commit and the Host Tree is updated. */
   readonly onCommit?: (tree: HostTree) => void;
 
-  /**
-   * Called when React reports an uncaught or recoverable renderer error.
-   */
+  /** Called when React reports an uncaught or recoverable renderer error. */
   readonly onError?: (error: unknown) => void;
 
   /** The Session-owned registry for synchronized state bindings. */
@@ -50,6 +48,12 @@ export interface ReactRendererOptions {
 
   /** Receives synchronized state changes after a successful React commit. */
   readonly onSyncStateCommit?: (commit: SyncBindingCommit<unknown>) => void;
+
+  /** Receives a newly activated server-owned binding. */
+  readonly onSyncBindingRegister?: (registration: SyncBindingRegistration) => void;
+
+  /** Receives a server-owned binding when its React hook is unmounted. */
+  readonly onSyncBindingUnregister?: (id: SyncBindingId) => void;
 }
 
 /**
@@ -66,10 +70,6 @@ export interface ReactRenderer {
   /**
    * Dispatches a remote browser event to the current handler on a Host Tree node.
    *
-   * The binding identifier has the form `${nodeId}:${propName}`. The handler
-   * is resolved from the committed Host Tree at dispatch time, so rerenders
-   * automatically use the latest committed handler.
-   *
    * @param bindingId The remote event binding identifier.
    * @param event The serializable remote event payload.
    * @returns Whether a handler was invoked and its return value, or a reason
@@ -77,16 +77,10 @@ export interface ReactRenderer {
    */
   dispatchEvent(bindingId: string, event: RemoteEventPayload): EventDispatchResult;
 
-  /**
-   * Unmounts the React root and removes its committed Host Tree nodes.
-   */
+  /** Unmounts the React root and removes its committed Host Tree nodes. */
   unmount(): void;
 
-  /**
-   * Returns the committed Host Tree owned by this renderer.
-   *
-   * @returns The renderer's Host Tree.
-   */
+  /** Returns the committed Host Tree owned by this renderer. */
   getHostTree(): HostTree;
 }
 
@@ -102,9 +96,6 @@ const expectedEventTypeByPropName = {
 /**
  * Resolves a binding identifier into its Host Tree node identifier and
  * React event prop name.
- *
- * Host node IDs are generated as UUIDs and do not contain colons. The final
- * colon therefore separates the node ID from the React prop name.
  *
  * @param bindingId The event binding identifier.
  * @returns The parsed binding or undefined if the identifier is malformed.
@@ -134,20 +125,14 @@ const parseEventBindingId = (
 /**
  * Creates a persistent React renderer backed by the custom Host Config.
  *
- * The renderer uses a concurrent React root and exposes synchronous
- * render operations for deterministic initial development and testing.
- *
- * @param options Optional commit and error callbacks.
+ * @param options Optional commit, synchronization, and error callbacks.
  * @returns A new React renderer.
  */
 export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRenderer => {
   const tree = makeHostTree();
-
   const container: HostContainer = makeHostContainer(tree, options.onCommit);
-
   const reconciler: Reconciler = ReactReconciler(createReactHostConfig());
 
-  // Register this custom renderer with React DevTools and Fast Refresh.
   reconciler.injectIntoDevTools();
 
   const root = reconciler.createContainer(
@@ -157,15 +142,9 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
     false,
     null,
     'react-live-view-',
-    (error) => {
-      options.onError?.(error);
-    },
-    (error) => {
-      options.onError?.(error);
-    },
-    (error) => {
-      options.onError?.(error);
-    },
+    (error) => options.onError?.(error),
+    (error) => options.onError?.(error),
+    (error) => options.onError?.(error),
     () => undefined,
     null
   );
@@ -177,6 +156,8 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
           role: 'owner' as const,
           registry: options.syncBindingRegistry,
           onCommit: options.onSyncStateCommit,
+          onRegister: options.onSyncBindingRegister,
+          onUnregister: options.onSyncBindingUnregister,
           onError: options.onError,
         };
 
@@ -194,26 +175,17 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
     const binding = parseEventBindingId(bindingId);
 
     if (binding === undefined) {
-      return {
-        dispatched: false,
-        reason: 'invalid-binding',
-      };
+      return { dispatched: false, reason: 'invalid-binding' };
     }
 
     const node = getNode(tree, binding.nodeId);
 
     if (node === undefined || node.kind !== 'element') {
-      return {
-        dispatched: false,
-        reason: 'missing-node',
-      };
+      return { dispatched: false, reason: 'missing-node' };
     }
 
     if (node.events[binding.propName] === undefined || typeof node.events[binding.propName] !== 'function') {
-      return {
-        dispatched: false,
-        reason: 'missing-handler',
-      };
+      return { dispatched: false, reason: 'missing-handler' };
     }
 
     if (
@@ -221,10 +193,7 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
       event.currentTarget.nodeId !== binding.nodeId ||
       event.currentTarget.tagName.toLowerCase() !== node.tagName.toLowerCase()
     ) {
-      return {
-        dispatched: false,
-        reason: 'invalid-event',
-      };
+      return { dispatched: false, reason: 'invalid-event' };
     }
 
     const handler = node.events[binding.propName] as (event: RemoteEventPayload) => unknown;

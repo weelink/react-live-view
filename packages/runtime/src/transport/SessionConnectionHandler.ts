@@ -306,6 +306,50 @@ export const createSessionConnectionHandler = <R>(
                     break;
                   }
 
+                  case 'sync-binding-register': {
+                    if (message.owner !== 'browser' || lease === undefined) {
+                      reportError(new Error('Invalid synchronized state registration direction.'));
+                      closeTransport(transport, reportError);
+                      return;
+                    }
+
+                    yield* Effect.try({
+                      try: () => session.registerRemoteSyncBinding?.(message, lease!),
+                      catch: (error) => error,
+                    }).pipe(
+                      Effect.catch((error) =>
+                        Effect.sync(() => {
+                          reportError(error);
+                          closeTransport(transport, reportError);
+                        })
+                      )
+                    );
+
+                    break;
+                  }
+
+                  case 'sync-binding-unregister': {
+                    if (message.owner !== 'browser' || lease === undefined) {
+                      reportError(new Error('Invalid synchronized state unregistration direction.'));
+                      closeTransport(transport, reportError);
+                      return;
+                    }
+
+                    yield* Effect.try({
+                      try: () => session.unregisterRemoteSyncBinding?.(message, lease!),
+                      catch: (error) => error,
+                    }).pipe(
+                      Effect.catch((error) =>
+                        Effect.sync(() => {
+                          reportError(error);
+                          closeTransport(transport, reportError);
+                        })
+                      )
+                    );
+
+                    break;
+                  }
+
                   default: {
                     reportError(new Error(`Unexpected client-to-server protocol message: "${message.type}".`));
 
