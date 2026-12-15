@@ -1,7 +1,5 @@
-import { type ComponentType, createElement, Fragment, type ReactNode, useContext, useEffect, useState } from 'react';
-import { SyncBindingRuntimeContext } from '../sync-state/SyncBindingRuntimeContext.js';
+import { type ComponentType, createElement, Fragment, type ReactNode, useEffect, useState } from 'react';
 import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from './HostTreeSnapshot.js';
-
 /**
  * Creates browser event-handler props for one Host Tree element.
  */
@@ -204,7 +202,6 @@ const ClientComponentProjection = ({
   includeNodeId,
 }: ClientComponentProjectionProps): ReactNode => {
   const [loaded, setLoaded] = useState<LoadedClientComponent>();
-  const runtime = useContext(SyncBindingRuntimeContext);
 
   useEffect(() => {
     let cancelled = false;
@@ -241,20 +238,7 @@ const ClientComponentProjection = ({
 
   const component = createElement(loaded.component, node.props, createElement(Fragment, null, ...children));
 
-  if (runtime === undefined) {
-    return component;
-  }
-
-  return createElement(
-    SyncBindingRuntimeContext.Provider,
-    {
-      value: {
-        ...runtime,
-        role: 'owner',
-      },
-    },
-    component
-  );
+  return component;
 };
 
 /**
