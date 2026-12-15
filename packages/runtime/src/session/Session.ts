@@ -2,6 +2,8 @@ import type { Effect, Scope } from 'effect';
 
 import type {
   ClientEventMessage,
+  SyncBindingProposeMessage,
+  SyncBindingPublishMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
@@ -65,6 +67,25 @@ export interface Session {
    * @param lease The lease of the requesting connection.
    */
   readonly sendSnapshot: (lease: SessionConnectionLease) => void;
+
+  /**
+   * Applies a state proposal received from a browser replica.
+   *
+   * The Session validates the connection lease and binding ownership before
+   * applying the proposal. The authoritative snapshot is published afterwards.
+   *
+   * @param message The validated state proposal.
+   * @param lease The lease of the connection that supplied the proposal.
+   */
+  readonly proposeSyncBindingValue?: (message: SyncBindingProposeMessage, lease: SessionConnectionLease) => void;
+
+  /**
+   * Applies an authoritative publication received from a browser owner.
+   *
+   * @param message The validated state publication.
+   * @param lease The lease of the connection that supplied the publication.
+   */
+  readonly publishRemoteSyncBindingValue?: (message: SyncBindingPublishMessage, lease: SessionConnectionLease) => void;
 
   /**
    * Dispatches a browser event only if its connection is still active.

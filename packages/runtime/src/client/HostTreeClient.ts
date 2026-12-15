@@ -1,12 +1,18 @@
+import { Effect, Option } from 'effect';
 import type {
   ClientEventMessage,
   ProtocolMessage,
   RequestHostTreeSnapshotMessage,
+  SyncBindingProposeMessage,
+  SyncBindingPublishMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
 import { decodeProtocolMessage, PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 import { decodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
+import { SyncBinding } from '../sync-state/SyncBinding.js';
+import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
+import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
 import type { HostTreeApplyResult, HostTreeStore } from './HostTreeStore.js';
 
 /** Messages that the browser may send to the server. */
@@ -14,7 +20,9 @@ export type HostTreeClientOutboundMessage =
   | ClientEventMessage
   | RequestHostTreeSnapshotMessage
   | SyncBindingRegisterMessage
-  | SyncBindingUnregisterMessage;
+  | SyncBindingUnregisterMessage
+  | SyncBindingProposeMessage
+  | SyncBindingPublishMessage;
 
 /** Transport capability required by the Host Tree client. */
 export interface HostTreeClientTransport {
@@ -36,6 +44,9 @@ export interface HostTreeClientOptions {
 
   /** Optional callback for protocol, transport, and application errors. */
   readonly onError?: (error: Error) => void;
+
+  /** The browser Session's synchronized state binding registry. */
+  readonly syncBindingRegistry: SyncBindingRegistryService;
 }
 
 /** Result of processing an incoming protocol message. */
@@ -46,28 +57,30 @@ export type HostTreeClientResult =
   | { readonly status: 'invalid'; readonly error: Error };
 
 /**
- * Coordinates server Host Tree messages with a browser Host Tree store.
+ * Coordinates server Host Tree and synchronized state messages with
+ * a browser Host Tree store and binding registry.
  *
- * The client validates incoming protocol data, applies ordered commits,
- * and requests a complete snapshot when incremental recovery is unsafe.
- * It does not create or mutate DOM nodes.
+ * The client validates incoming protocol data, applies ordered Host Tree
+ * commits, and updates browser-side synchronized state replicas.
  */
 export class HostTreeClient {
   readonly store: HostTreeStore;
 
   private readonly transport: HostTreeClientTransport;
   private readonly onError: (error: Error) => void;
+  private readonly syncBindingRegistry: SyncBindingRegistryService;
   private snapshotRequestPending = false;
 
   /**
    * Creates a Host Tree client.
    *
-   * @param options The store, transport, and optional error callback.
+   * @param options The store, transport, registry, and optional error callback.
    */
   constructor(options: HostTreeClientOptions) {
     this.store = options.store;
     this.transport = options.transport;
     this.onError = options.onError ?? (() => undefined);
+    this.syncBindingRegistry = options.syncBindingRegistry;
   }
 
   /**
@@ -134,6 +147,78 @@ export class HostTreeClient {
         } catch (cause) {
           this.onError(toError(cause));
           return this.requestSnapshot();
+        }
+      }
+
+      case 'sync-binding-register': {
+        if (message.owner !== 'server') {
+          return { status: 'ignored' };
+        }
+
+        try {
+          const bindingId = message.bindingId as SyncBindingId;
+          const existing = Effect.runSync(this.syncBindingRegistry.getBinding(bindingId));
+
+          if (Option.isSome(existing)) {
+            if (existing.value.role !== 'replica') {
+              throw new Error(`Synchronized state binding "${message.bindingId}" is already owned by the browser.`);
+            }
+
+            const binding = existing.value as SyncBinding<unknown>;
+            binding.applyPublication(message.revision, message.value);
+          } else {
+            const binding = new SyncBinding(bindingId, message.value, 'replica');
+
+            binding.applyPublication(message.revision, message.value);
+            Effect.runSync(this.syncBindingRegistry.activate(binding));
+          }
+
+          return { status: 'applied' };
+        } catch (cause) {
+          const error = toError(cause);
+          this.onError(error);
+          return { status: 'invalid', error };
+        }
+      }
+
+      case 'sync-binding-unregister': {
+        if (message.owner !== 'server') {
+          return { status: 'ignored' };
+        }
+
+        try {
+          const bindingId = message.bindingId as SyncBindingId;
+          const existing = Effect.runSync(this.syncBindingRegistry.getBinding(bindingId));
+
+          if (Option.isSome(existing) && existing.value.role === 'replica') {
+            Effect.runSync(this.syncBindingRegistry.deactivate(bindingId));
+          }
+
+          return { status: 'applied' };
+        } catch (cause) {
+          const error = toError(cause);
+          this.onError(error);
+          return { status: 'invalid', error };
+        }
+      }
+
+      case 'sync-binding-publish': {
+        try {
+          const bindingId = message.bindingId as SyncBindingId;
+          const existing = Effect.runSync(this.syncBindingRegistry.getBinding(bindingId));
+
+          if (Option.isNone(existing) || existing.value.role !== 'replica') {
+            return { status: 'ignored' };
+          }
+
+          const binding = existing.value as SyncBinding<unknown>;
+          const accepted = binding.applyPublication(message.revision, message.value);
+
+          return accepted ? { status: 'applied' } : { status: 'ignored' };
+        } catch (cause) {
+          const error = toError(cause);
+          this.onError(error);
+          return { status: 'invalid', error };
         }
       }
 

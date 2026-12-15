@@ -1,7 +1,15 @@
-export type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
-export type { ClientEventMessage } from '../protocol/MessageSchema.js';
+export type { HostTreeSnapshot, SerializableValue } from '../protocol/HostTreeSchema.js';
+export type {
+  ClientEventMessage,
+  SyncBindingProposeMessage,
+  SyncBindingPublishMessage,
+  SyncBindingRegisterMessage,
+  SyncBindingUnregisterMessage,
+} from '../protocol/MessageSchema.js';
 export { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
 export { encodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
+export type { SyncBindingCommit, SyncBindingSnapshot } from '../sync-state/SyncBinding.js';
+export type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 /** @internal */
 export { SyncBindingRegistry } from '../sync-state/SyncBindingRegistry.js';
 export type {

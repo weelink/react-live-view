@@ -164,9 +164,9 @@ export class SyncBinding<T> implements SyncBindingLifecycle {
   /**
    * Applies a proposal received by the authoritative owner.
    *
-   * A proposal is accepted only when its base revision is newer than the
-   * current authoritative revision. The current authoritative snapshot is
-   * returned even when the proposal is stale.
+   * A proposal is accepted only when its base revision matches the current
+   * authoritative revision. The owner advances the revision when accepting
+   * the proposal. Stale and future proposals are rejected.
    *
    * @param revision The authoritative revision on which the proposal is based.
    * @param value The proposed complete state value.
@@ -177,7 +177,7 @@ export class SyncBinding<T> implements SyncBindingLifecycle {
       return this.snapshot;
     }
 
-    if (revision > this.snapshot.revision) {
+    if (revision === this.snapshot.revision) {
       this.replaceSnapshot({
         value,
         revision: this.snapshot.revision + 1,

@@ -3,6 +3,8 @@ import { Context, Effect, Layer, Option, Scope } from 'effect';
 
 import type {
   ClientEventMessage,
+  SyncBindingProposeMessage,
+  SyncBindingPublishMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
@@ -39,6 +41,17 @@ const createBindingRegisterMessage = (binding: SyncBindingLifecycle): SyncBindin
     value: snapshot.value as SyncBindingRegisterMessage['value'],
   };
 };
+
+const createBindingPublishMessage = (
+  bindingId: SyncBindingId,
+  snapshot: { readonly value: unknown; readonly revision: number }
+): SyncBindingPublishMessage => ({
+  protocolVersion: PROTOCOL_VERSION,
+  type: 'sync-binding-publish',
+  bindingId,
+  revision: snapshot.revision,
+  value: snapshot.value as SyncBindingPublishMessage['value'],
+});
 
 /**
  * Creates and initializes the application resources owned by a session.
@@ -190,6 +203,28 @@ export class SessionFactory extends Context.Service<
               }
             };
 
+            const onSyncStateCommit = (commit: {
+              readonly id: SyncBindingId;
+              readonly role: 'owner' | 'replica';
+              readonly snapshot: { readonly value: unknown; readonly revision: number };
+            }): void => {
+              if (commit.role !== 'owner') {
+                return;
+              }
+
+              const active = activeConnection;
+
+              if (active === undefined) {
+                return;
+              }
+
+              try {
+                sendToConnection(active, createBindingPublishMessage(commit.id, commit.snapshot));
+              } catch (error) {
+                reportError('Failed to publish a server-owned synchronized state binding.', error);
+              }
+            };
+
             const renderer = yield* Effect.acquireRelease(
               Effect.sync(() =>
                 createReactRenderer({
@@ -197,6 +232,7 @@ export class SessionFactory extends Context.Service<
                   onCommit: publishCommit,
                   onSyncBindingRegister,
                   onSyncBindingUnregister,
+                  onSyncStateCommit,
                   onError: (error) => reportError('An unexpected Session runtime error occurred.', error),
                 })
               ),
@@ -310,6 +346,50 @@ export class SessionFactory extends Context.Service<
               Effect.runSync(syncBindings.deactivate(bindingId));
             };
 
+            const proposeSyncBindingValue = (
+              message: SyncBindingProposeMessage,
+              lease: SessionConnectionLease
+            ): void => {
+              const active = activeConnection;
+
+              if (active === undefined || active.lease !== lease) {
+                return;
+              }
+
+              const bindingId = message.bindingId as SyncBindingId;
+              const existing = Effect.runSync(syncBindings.getBinding(bindingId));
+
+              if (Option.isNone(existing) || existing.value.role !== 'owner') {
+                return;
+              }
+
+              const binding = existing.value as SyncBinding<unknown>;
+              const snapshot = binding.applyProposal(message.revision, message.value);
+
+              // Publish the current authoritative snapshot even when the
+              // proposal was stale, so the replica can recover.
+              sendToConnection(active, createBindingPublishMessage(bindingId, snapshot));
+            };
+
+            const publishRemoteSyncBindingValue = (
+              message: SyncBindingPublishMessage,
+              lease: SessionConnectionLease
+            ): void => {
+              if (activeConnection?.lease !== lease) {
+                return;
+              }
+
+              const bindingId = message.bindingId as SyncBindingId;
+              const existing = Effect.runSync(syncBindings.getBinding(bindingId));
+
+              if (Option.isNone(existing) || existing.value.role !== 'replica') {
+                return;
+              }
+
+              const binding = existing.value as SyncBinding<unknown>;
+              binding.applyPublication(message.revision, message.value);
+            };
+
             const dispatchEvent = (message: ClientEventMessage, lease: SessionConnectionLease): Effect.Effect<void> =>
               Effect.gen(function* () {
                 const result = yield* Effect.sync(() => {
@@ -354,6 +434,8 @@ export class SessionFactory extends Context.Service<
               dispatchEvent,
               registerRemoteSyncBinding,
               unregisterRemoteSyncBinding,
+              proposeSyncBindingValue,
+              publishRemoteSyncBindingValue,
             } satisfies Session;
           }),
       })

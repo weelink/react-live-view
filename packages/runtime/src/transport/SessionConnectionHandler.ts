@@ -328,6 +328,50 @@ export const createSessionConnectionHandler = <R>(
                     break;
                   }
 
+                  case 'sync-binding-propose': {
+                    if (lease === undefined) {
+                      reportError(new Error('Invalid synchronized state proposal direction.'));
+                      closeTransport(transport, reportError);
+                      return;
+                    }
+
+                    yield* Effect.try({
+                      try: () => session.proposeSyncBindingValue?.(message, lease!),
+                      catch: (error) => error,
+                    }).pipe(
+                      Effect.catch((error) =>
+                        Effect.sync(() => {
+                          reportError(error);
+                          closeTransport(transport, reportError);
+                        })
+                      )
+                    );
+
+                    break;
+                  }
+
+                  case 'sync-binding-publish': {
+                    if (lease === undefined) {
+                      reportError(new Error('Invalid synchronized state publication direction.'));
+                      closeTransport(transport, reportError);
+                      return;
+                    }
+
+                    yield* Effect.try({
+                      try: () => session.publishRemoteSyncBindingValue?.(message, lease!),
+                      catch: (error) => error,
+                    }).pipe(
+                      Effect.catch((error) =>
+                        Effect.sync(() => {
+                          reportError(error);
+                          closeTransport(transport, reportError);
+                        })
+                      )
+                    );
+
+                    break;
+                  }
+
                   case 'sync-binding-unregister': {
                     if (message.owner !== 'browser' || lease === undefined) {
                       reportError(new Error('Invalid synchronized state unregistration direction.'));

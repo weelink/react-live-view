@@ -122,6 +122,24 @@ export const SyncBindingRegisterMessageSchema = Schema.Struct({
   value: SerializableValueSchema,
 });
 
+/** Proposes a new value to the authoritative binding owner. */
+export const SyncBindingProposeMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('sync-binding-propose'),
+  bindingId: Schema.String,
+  revision: Schema.Finite,
+  value: SerializableValueSchema,
+});
+
+/** Publishes an authoritative value to the remote replica. */
+export const SyncBindingPublishMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('sync-binding-publish'),
+  bindingId: Schema.String,
+  revision: Schema.Finite,
+  value: SerializableValueSchema,
+});
+
 /**
  * Removes a previously registered remote binding.
  */
@@ -142,6 +160,8 @@ export const ProtocolMessageSchema = Schema.Union([
   HostTreeCommitMessageSchema,
   RequestHostTreeSnapshotMessageSchema,
   SyncBindingRegisterMessageSchema,
+  SyncBindingProposeMessageSchema,
+  SyncBindingPublishMessageSchema,
   SyncBindingUnregisterMessageSchema,
 ]);
 
@@ -165,6 +185,9 @@ export type RequestHostTreeSnapshotMessage = typeof RequestHostTreeSnapshotMessa
 
 /** A synchronized state binding registration message. */
 export type SyncBindingRegisterMessage = typeof SyncBindingRegisterMessageSchema.Type;
+
+export type SyncBindingProposeMessage = typeof SyncBindingProposeMessageSchema.Type;
+export type SyncBindingPublishMessage = typeof SyncBindingPublishMessageSchema.Type;
 
 /** A synchronized state binding unregistration message. */
 export type SyncBindingUnregisterMessage = typeof SyncBindingUnregisterMessageSchema.Type;
@@ -226,6 +249,28 @@ export const decodeProtocolMessage = (input: unknown): ProtocolDecodeResult<Prot
 
   if (
     (message.type === 'sync-binding-register' && message.revision < 0) ||
+    (message.type === 'host-tree-snapshot' && message.hostRevision < 0) ||
+    (message.type === 'host-tree-commit' && message.hostRevision < 0)
+  ) {
+    return {
+      ok: false,
+      error: new Error('Protocol revisions must be non-negative.'),
+    };
+  }
+
+  if (
+    (message.type === 'sync-binding-register' ||
+      message.type === 'sync-binding-propose' ||
+      message.type === 'sync-binding-publish') &&
+    message.revision < 0
+  ) {
+    return {
+      ok: false,
+      error: new Error('Protocol revisions must be non-negative.'),
+    };
+  }
+
+  if (
     (message.type === 'host-tree-snapshot' && message.hostRevision < 0) ||
     (message.type === 'host-tree-commit' && message.hostRevision < 0)
   ) {

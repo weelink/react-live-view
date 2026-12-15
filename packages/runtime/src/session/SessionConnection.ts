@@ -1,6 +1,7 @@
 import type {
   HostTreeCommitMessage,
   HostTreeSnapshotMessage,
+  SyncBindingPublishMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
@@ -9,6 +10,7 @@ import type {
 export type SessionServerMessage =
   | HostTreeCommitMessage
   | HostTreeSnapshotMessage
+  | SyncBindingPublishMessage
   | SyncBindingRegisterMessage
   | SyncBindingUnregisterMessage;
 

@@ -1,3 +1,4 @@
+import type { SerializableValue, SyncBindingCommit, SyncBindingId } from '@react-live-view/runtime/client';
 import {
   type ClientEventMessage,
   encodeProtocolMessageJson,
@@ -245,7 +246,7 @@ const openWebSocketWithRetry = (url: string, sockets: Set<WebSocket>, attempt = 
  * Starts the browser-side Live View runtime.
  *
  * The browser Session owns a Scope containing its WebSocket connections,
- * reconnect supervisor, and React root.
+ * synchronization registry, reconnect supervisor, and React root.
  *
  * @param options Browser initialization options.
  * @returns A handle for the active browser Session.
@@ -254,6 +255,10 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
   const reportError = (error: Error): void => {
     browserError(error.message, error);
     options.onError?.(error);
+  };
+
+  const reportSyncError = (error: unknown): void => {
+    reportError(error instanceof Error ? error : new Error(String(error)));
   };
 
   const bootstrap = readBootstrapPayload();
@@ -270,6 +275,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
   let connectionReady = false;
   let retryAttempt = 0;
   let root: Root | undefined;
+  let client: HostTreeClient | undefined;
 
   const closeScope = (): void => {
     Effect.runFork(Scope.close(scope, Exit.void));
@@ -293,11 +299,83 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
     },
   };
 
-  const client = new HostTreeClient({
-    store,
-    transport,
-    onError: reportError,
-  });
+  /**
+   * Sends a committed synchronized state change to the server.
+   *
+   * Browser-owned bindings publish authoritative values. Replica bindings
+   * propose values for the server-owned binding.
+   *
+   * @param commit The committed binding change.
+   */
+  const handleSyncStateCommit = (commit: SyncBindingCommit<unknown>): void => {
+    try {
+      if (commit.role === 'owner') {
+        transport.send({
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'sync-binding-publish',
+          bindingId: commit.id,
+          revision: commit.snapshot.revision,
+          value: commit.snapshot.value as SerializableValue,
+        });
+      } else {
+        transport.send({
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'sync-binding-propose',
+          bindingId: commit.id,
+          revision: commit.snapshot.revision,
+          value: commit.snapshot.value as SerializableValue,
+        });
+      }
+    } catch (cause) {
+      reportSyncError(cause);
+    }
+  };
+
+  /**
+   * Registers a newly mounted browser-owned binding with the server.
+   *
+   * @param registration The binding registration.
+   */
+  const handleSyncBindingRegister = (registration: {
+    readonly id: SyncBindingId;
+    readonly role: 'owner' | 'replica';
+    readonly snapshot: { readonly value: unknown; readonly revision: number };
+  }): void => {
+    if (registration.role !== 'owner') {
+      return;
+    }
+
+    try {
+      transport.send({
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'sync-binding-register',
+        bindingId: registration.id,
+        owner: 'browser',
+        revision: registration.snapshot.revision,
+        value: registration.snapshot.value as SerializableValue,
+      });
+    } catch (cause) {
+      reportSyncError(cause);
+    }
+  };
+
+  /**
+   * Unregisters a browser-owned binding when its component unmounts.
+   *
+   * @param id The binding identity.
+   */
+  const handleSyncBindingUnregister = (id: SyncBindingId): void => {
+    try {
+      transport.send({
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'sync-binding-unregister',
+        bindingId: id,
+        owner: 'browser',
+      });
+    } catch (cause) {
+      reportSyncError(cause);
+    }
+  };
 
   /**
    * Waits for a socket to close while processing its incoming messages.
@@ -373,7 +451,14 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
           // HostTreeClient reports malformed protocol messages.
         }
 
-        const result = client.receiveJson(event.data);
+        const currentClient = client;
+
+        if (currentClient === undefined) {
+          reportError(new Error('The Live View Host Tree client is not initialized.'));
+          return;
+        }
+
+        const result = currentClient.receiveJson(event.data);
 
         if (messageType === 'session-expired' && result.status !== 'invalid') {
           browserWarn('The server-side Session has expired. Closing the browser session.');
@@ -464,11 +549,20 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
       })
     );
 
+    // Create the registry once for the lifetime of this browser Session.
+    const syncBindingRegistry = yield* Scope.provide(scope)(SyncBindingRegistry.make);
+
+    // The client uses the same registry and is reused after WebSocket reconnects.
+    client = new HostTreeClient({
+      store,
+      transport,
+      syncBindingRegistry,
+      onError: reportError,
+    });
+
     const initialSocket = yield* openWebSocketWithRetry(webSocketUrl, sockets);
 
     browserInfo('WebSocket connected.');
-
-    const syncBindingRegistry = yield* Scope.provide(scope)(SyncBindingRegistry.make);
 
     root = hydrateRoot(
       document,
@@ -479,9 +573,10 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         clientComponentResolver: options.clientComponentResolver,
         onEvent: (message: ClientEventMessage) => transport.send(message),
         syncBindingRegistry,
-        onSyncBindingError: (error: unknown) => {
-          reportError(error instanceof Error ? error : new Error(String(error)));
-        },
+        onSyncBindingError: reportSyncError,
+        onSyncStateCommit: handleSyncStateCommit,
+        onSyncBindingRegister: handleSyncBindingRegister,
+        onSyncBindingUnregister: handleSyncBindingUnregister,
       })
     );
 
