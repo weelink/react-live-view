@@ -3,6 +3,7 @@ export type {
   ClientEventMessage,
   SyncBindingProposeMessage,
   SyncBindingPublishMessage,
+  SyncBindingReconcileMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';

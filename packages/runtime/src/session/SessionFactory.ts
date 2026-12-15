@@ -5,6 +5,7 @@ import type {
   ClientEventMessage,
   SyncBindingProposeMessage,
   SyncBindingPublishMessage,
+  SyncBindingReconcileMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
@@ -328,6 +329,57 @@ export class SessionFactory extends Context.Service<
               Effect.runSync(syncBindings.activate(binding));
             };
 
+            const reconcileRemoteSyncBindings = (
+              message: SyncBindingReconcileMessage,
+              lease: SessionConnectionLease
+            ): void => {
+              if (activeConnection?.lease !== lease) {
+                return;
+              }
+
+              const incoming = new Map(
+                message.bindings.map((binding) => [binding.bindingId as SyncBindingId, binding] as const)
+              );
+
+              if (incoming.size !== message.bindings.length) {
+                throw new Error('A synchronized state reconciliation contains duplicate binding IDs.');
+              }
+
+              const existingBindings = Effect.runSync(syncBindings.getBindings());
+
+              // Remove browser-owned replicas that are no longer active in the browser.
+              for (const binding of existingBindings) {
+                if (binding.role !== 'replica') {
+                  continue;
+                }
+
+                if (!incoming.has(binding.id)) {
+                  Effect.runSync(syncBindings.deactivate(binding.id));
+                }
+              }
+
+              // Register missing replicas and update existing replicas.
+              for (const [bindingId, registration] of incoming) {
+                const existing = Effect.runSync(syncBindings.getBinding(bindingId));
+
+                if (Option.isSome(existing)) {
+                  if (existing.value.role !== 'replica') {
+                    throw new Error(
+                      `Synchronized state binding "${registration.bindingId}" is already owned by the server.`
+                    );
+                  }
+
+                  const binding = existing.value as SyncBinding<unknown>;
+                  binding.applyPublication(registration.revision, registration.value);
+                  continue;
+                }
+
+                const binding = new SyncBinding(bindingId, registration.value, 'replica');
+                binding.applyPublication(registration.revision, registration.value);
+                Effect.runSync(syncBindings.activate(binding));
+              }
+            };
+
             const unregisterRemoteSyncBinding = (
               message: SyncBindingUnregisterMessage,
               lease: SessionConnectionLease
@@ -436,6 +488,7 @@ export class SessionFactory extends Context.Service<
               unregisterRemoteSyncBinding,
               proposeSyncBindingValue,
               publishRemoteSyncBindingValue,
+              reconcileRemoteSyncBindings,
             } satisfies Session;
           }),
       })

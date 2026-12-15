@@ -235,9 +235,16 @@ describe('startBrowserSession', () => {
       button?.click();
     });
 
-    expect(secondSocket?.sent).toHaveLength(1);
+    expect(secondSocket?.sent).toHaveLength(2);
 
-    const sentMessage = JSON.parse(secondSocket?.sent[0] ?? '{}');
+    const reconcileMessage = JSON.parse(secondSocket?.sent[0] ?? '{}');
+
+    expect(reconcileMessage).toMatchObject({
+      type: 'sync-binding-reconcile',
+      bindings: [],
+    });
+
+    const sentMessage = JSON.parse(secondSocket?.sent[1] ?? '{}');
 
     expect(sentMessage).toMatchObject({
       protocolVersion: 1,

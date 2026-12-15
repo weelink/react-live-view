@@ -151,6 +151,24 @@ export const SyncBindingUnregisterMessageSchema = Schema.Struct({
 });
 
 /**
+ * Reconciles all browser-owned synchronized state bindings after reconnect.
+ *
+ * The list is authoritative: browser-owned bindings not included in this
+ * message are removed from the server Session.
+ */
+export const SyncBindingReconcileMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('sync-binding-reconcile'),
+  bindings: Schema.Array(
+    Schema.Struct({
+      bindingId: Schema.String,
+      revision: Schema.Finite,
+      value: SerializableValueSchema,
+    })
+  ),
+});
+
+/**
  * Union of all messages supported by the initial protocol.
  */
 export const ProtocolMessageSchema = Schema.Union([
@@ -163,6 +181,7 @@ export const ProtocolMessageSchema = Schema.Union([
   SyncBindingProposeMessageSchema,
   SyncBindingPublishMessageSchema,
   SyncBindingUnregisterMessageSchema,
+  SyncBindingReconcileMessageSchema,
 ]);
 
 /** A message supported by the initial client-server protocol. */
@@ -188,6 +207,9 @@ export type SyncBindingRegisterMessage = typeof SyncBindingRegisterMessageSchema
 
 export type SyncBindingProposeMessage = typeof SyncBindingProposeMessageSchema.Type;
 export type SyncBindingPublishMessage = typeof SyncBindingPublishMessageSchema.Type;
+
+/** A complete inventory of browser-owned synchronized state bindings. */
+export type SyncBindingReconcileMessage = typeof SyncBindingReconcileMessageSchema.Type;
 
 /** A synchronized state binding unregistration message. */
 export type SyncBindingUnregisterMessage = typeof SyncBindingUnregisterMessageSchema.Type;
@@ -274,6 +296,13 @@ export const decodeProtocolMessage = (input: unknown): ProtocolDecodeResult<Prot
     (message.type === 'host-tree-snapshot' && message.hostRevision < 0) ||
     (message.type === 'host-tree-commit' && message.hostRevision < 0)
   ) {
+    return {
+      ok: false,
+      error: new Error('Protocol revisions must be non-negative.'),
+    };
+  }
+
+  if (message.type === 'sync-binding-reconcile' && message.bindings.some((binding) => binding.revision < 0)) {
     return {
       ok: false,
       error: new Error('Protocol revisions must be non-negative.'),

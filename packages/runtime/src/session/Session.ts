@@ -4,6 +4,7 @@ import type {
   ClientEventMessage,
   SyncBindingProposeMessage,
   SyncBindingPublishMessage,
+  SyncBindingReconcileMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
@@ -86,6 +87,17 @@ export interface Session {
    * @param lease The lease of the connection that supplied the publication.
    */
   readonly publishRemoteSyncBindingValue?: (message: SyncBindingPublishMessage, lease: SessionConnectionLease) => void;
+
+  /**
+   * Reconciles all browser-owned synchronized state bindings after reconnect.
+   *
+   * Bindings absent from the supplied inventory are removed. Existing
+   * bindings are updated to the browser's latest authoritative snapshots.
+   *
+   * @param message The complete browser-owned binding inventory.
+   * @param lease The lease of the connection that supplied the inventory.
+   */
+  readonly reconcileRemoteSyncBindings?: (message: SyncBindingReconcileMessage, lease: SessionConnectionLease) => void;
 
   /**
    * Dispatches a browser event only if its connection is still active.

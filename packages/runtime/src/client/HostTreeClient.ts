@@ -5,6 +5,7 @@ import type {
   RequestHostTreeSnapshotMessage,
   SyncBindingProposeMessage,
   SyncBindingPublishMessage,
+  SyncBindingReconcileMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
@@ -22,7 +23,8 @@ export type HostTreeClientOutboundMessage =
   | SyncBindingRegisterMessage
   | SyncBindingUnregisterMessage
   | SyncBindingProposeMessage
-  | SyncBindingPublishMessage;
+  | SyncBindingPublishMessage
+  | SyncBindingReconcileMessage;
 
 /** Transport capability required by the Host Tree client. */
 export interface HostTreeClientTransport {
@@ -115,6 +117,39 @@ export class HostTreeClient {
     }
 
     return this.processMessage(decoded.value);
+  }
+
+  /**
+   * Sends a complete inventory of active browser-owned synchronized state
+   * bindings to the server.
+   *
+   * This is used after reconnect so the server can restore current values
+   * and remove replicas for bindings that are no longer mounted.
+   */
+  reconcileSyncBindings(): void {
+    try {
+      const bindings = Effect.runSync(this.syncBindingRegistry.getBindings());
+
+      const message: SyncBindingReconcileMessage = {
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'sync-binding-reconcile',
+        bindings: bindings
+          .filter((binding) => binding.role === 'owner')
+          .map((binding) => {
+            const snapshot = binding.getSnapshot();
+
+            return {
+              bindingId: binding.id,
+              revision: snapshot.revision,
+              value: snapshot.value as SyncBindingReconcileMessage['bindings'][number]['value'],
+            };
+          }),
+      };
+
+      this.transport.send(message);
+    } catch (cause) {
+      this.onError(toError(cause));
+    }
   }
 
   private processMessage(message: ProtocolMessage): HostTreeClientResult {

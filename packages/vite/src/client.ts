@@ -475,6 +475,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
           retryAttempt = 0;
 
           if (isReconnect) {
+            currentClient.reconcileSyncBindings();
             browserInfo('WebSocket connection restored.');
           }
         }

@@ -24,6 +24,7 @@ export type {
   ProtocolDecodeResult,
   ProtocolMessage,
   RequestHostTreeSnapshotMessage,
+  SyncBindingReconcileMessage,
 } from './MessageSchema.js';
 export {
   ClientEventMessageSchema,
@@ -37,6 +38,7 @@ export {
   ProtocolMessageSchema,
   RemoveMutationSchema,
   RequestHostTreeSnapshotMessageSchema,
+  SyncBindingReconcileMessageSchema,
   UpdateMutationSchema,
   UpdateTextMutationSchema,
 } from './MessageSchema.js';
