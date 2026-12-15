@@ -12,6 +12,7 @@ export type { SyncBindingCommit, SyncBindingSnapshot } from '../sync-state/SyncB
 export type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 /** @internal */
 export { SyncBindingRegistry } from '../sync-state/SyncBindingRegistry.js';
+export { useSyncState } from '../sync-state/useSyncState.js';
 export type {
   HostTreeClientOptions,
   HostTreeClientOutboundMessage,

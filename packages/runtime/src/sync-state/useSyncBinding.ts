@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Option } from 'effect';
 import { useContext, useLayoutEffect, useState } from 'react';
 
 import { SyncBinding } from './SyncBinding.js';
@@ -8,28 +8,45 @@ import { SyncBindingRuntimeContext } from './SyncBindingRuntimeContext.js';
 /**
  * Creates and manages one synchronized state binding.
  *
- * The binding identity and initial state remain stable for the lifetime
- * of the hook instance. Activation occurs after a successful React commit,
- * and deactivation occurs on unmount.
+ * An explicit identifier allows corresponding hooks in the server and
+ * browser runtimes to refer to the same binding.
  *
- * Owner bindings are announced to the runtime after activation and removed
- * from the remote runtime when the hook is unmounted.
+ * Existing bindings are reused when they have already been registered
+ * by the synchronization protocol.
  *
  * @typeParam T The type of the synchronized state value.
  * @param initialValue The initial local state value.
+ * @param id An optional stable identifier shared by both runtimes.
  * @returns The binding owned by this hook instance.
- * @throws If the hook is used outside a synchronized runtime.
+ * @throws If the hook is used outside a synchronized runtime or the
+ * existing binding has a different runtime role.
  *
  * @internal
  */
-export const useSyncBinding = <T>(initialValue: T): SyncBinding<T> => {
+export const useSyncBinding = <T>(initialValue: T, id?: string): SyncBinding<T> => {
   const runtime = useContext(SyncBindingRuntimeContext);
 
   if (runtime === undefined) {
     throw new Error('useSyncBinding must be used inside a synchronized runtime.');
   }
 
-  const [binding] = useState(() => new SyncBinding(makeSyncBindingId(), initialValue, runtime.role));
+  const [binding] = useState(() => {
+    const bindingId = makeSyncBindingId(id);
+    const existing = Effect.runSync(runtime.registry.getBinding(bindingId));
+
+    if (Option.isSome(existing)) {
+      if (existing.value.role !== runtime.role) {
+        throw new Error(
+          `Synchronized state binding "${bindingId}" has role "${existing.value.role}", ` +
+            `but the current runtime requires role "${runtime.role}".`
+        );
+      }
+
+      return existing.value as SyncBinding<T>;
+    }
+
+    return new SyncBinding(bindingId, initialValue, runtime.role);
+  });
 
   useLayoutEffect(() => {
     Effect.runSync(runtime.registry.activate(binding));

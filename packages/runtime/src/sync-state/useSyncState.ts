@@ -1,7 +1,24 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useCallback, useContext, useLayoutEffect, useSyncExternalStore } from 'react';
+
 import { SyncBindingRuntimeContext } from './SyncBindingRuntimeContext.js';
 import { useSyncBinding } from './useSyncBinding.js';
+
+/**
+ * Options for configuring a synchronized state binding.
+ */
+export interface SyncStateOptions {
+  /**
+   * Stable identifier shared by corresponding hooks in the server and
+   * browser runtimes.
+   *
+   * Identifiers must be unique within a Session. Use the same identifier
+   * in both runtimes when they need to synchronize the same state.
+   *
+   * When omitted, the runtime generates a unique identifier for this hook.
+   */
+  readonly id?: string;
+}
 
 /**
  * Provides state synchronized between the server and browser runtimes.
@@ -14,6 +31,7 @@ import { useSyncBinding } from './useSyncBinding.js';
  *
  * @typeParam T The type of the synchronized state.
  * @param initialValue The initial local state value.
+ * @param options Optional binding configuration.
  * @returns The current state and a setter accepting values or updater functions.
  *
  * @example
@@ -23,15 +41,23 @@ import { useSyncBinding } from './useSyncBinding.js';
  * setCount(10);
  * setCount((current) => current + 1);
  * ```
+ *
+ * @example
+ * ```tsx
+ * // Use the same ID in the server and browser components.
+ * const [timezone, setTimezone] = useSyncState('Europe/Amsterdam', {
+ *   id: 'application:timezone',
+ * });
+ * ```
  */
-export const useSyncState = <T>(initialValue: T): [T, Dispatch<SetStateAction<T>>] => {
+export const useSyncState = <T>(initialValue: T, options: SyncStateOptions = {}): [T, Dispatch<SetStateAction<T>>] => {
   const runtime = useContext(SyncBindingRuntimeContext);
 
   if (runtime === undefined) {
     throw new Error('useSyncState must be used within a SyncBindingRuntimeContext provider.');
   }
 
-  const binding = useSyncBinding(initialValue);
+  const binding = useSyncBinding(initialValue, options.id);
 
   const snapshot = useSyncExternalStore(binding.subscribe, binding.getSnapshot, binding.getSnapshot);
 

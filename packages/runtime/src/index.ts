@@ -4,5 +4,6 @@ export type {
   SessionRetentionOptions,
 } from './document/DocumentHandler.js';
 export { createDocumentHandler } from './document/DocumentHandler.js';
+export type { SyncStateOptions } from './sync-state/useSyncState.js';
 export { useSyncState } from './sync-state/useSyncState.js';
 export type { DuplexTransport } from './transport/DuplexTransport.js';

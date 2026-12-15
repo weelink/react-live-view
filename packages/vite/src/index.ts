@@ -4,7 +4,7 @@ import type { Duplex } from 'node:stream';
 import { TLSSocket } from 'node:tls';
 import { createDocumentHandler, type DocumentHandler } from '@react-live-view/runtime';
 import type { ComponentType } from 'react';
-import { type HtmlTagDescriptor, isRunnableDevEnvironment, type Plugin, type ViteDevServer } from 'vite';
+import type { HtmlTagDescriptor, Plugin, RunnableDevEnvironment, ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
 import { createClientComponentRegistrySource } from './ClientComponentRegistry.js';
 import {
@@ -113,12 +113,14 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
 
     const environment = server.environments.ssr;
 
-    if (!isRunnableDevEnvironment(environment)) {
+    if (!('runner' in environment)) {
       throw new Error('The React Live View Vite plugin requires a runnable Vite SSR environment.');
     }
 
+    const runnableEnvironment = environment as RunnableDevEnvironment;
+
     const entry = resolveEntry(server);
-    const loaded = await environment.runner.import(entry);
+    const loaded = await runnableEnvironment.runner.import(entry);
 
     if (!isComponentType(loaded.default)) {
       throw new Error(`The React Live View entry "${options.entry}" must have a default React component export.`);
@@ -543,7 +545,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       order: 'post',
 
       async handler({ modules, server, timestamp }) {
-        if (this.environment.name !== 'ssr' || !isRunnableDevEnvironment(this.environment) || disposed) {
+        if (this.environment.name !== 'ssr' || !('runner' in this.environment) || disposed) {
           return;
         }
 
@@ -571,8 +573,9 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
         }
 
         try {
+          const environment = this.environment as RunnableDevEnvironment;
           const entry = resolveEntry(server);
-          const loaded = await this.environment.runner.import(entry);
+          const loaded = await environment.runner.import(entry);
 
           if (!isComponentType(loaded.default)) {
             throw new Error(`The React Live View entry "${options.entry}" must have a default React component export.`);

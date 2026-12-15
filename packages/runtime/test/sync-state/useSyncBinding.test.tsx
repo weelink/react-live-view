@@ -1,9 +1,9 @@
 import { Effect, Option } from 'effect';
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
-
 import { createReactRenderer } from '../../src/renderer/ReactRenderer.js';
-import type { SyncBinding } from '../../src/sync-state/SyncBinding.js';
+import { SyncBinding } from '../../src/sync-state/SyncBinding.js';
+import { makeSyncBindingId } from '../../src/sync-state/SyncBindingId.js';
 import { SyncBindingRegistry } from '../../src/sync-state/SyncBindingRegistry.js';
 import { useSyncBinding } from '../../src/sync-state/useSyncBinding.js';
 
@@ -18,6 +18,13 @@ const LifecycleProbe = () => {
 const RerenderProbe = ({ value }: { readonly value: number }) => {
   rerenderBindings.push(useSyncBinding(value));
   return createElement('span', null, value);
+};
+
+let sharedBinding: SyncBinding<number> | undefined;
+
+const SharedBindingProbe = () => {
+  sharedBinding = useSyncBinding(0, 'test:shared');
+  return null;
 };
 
 describe('useSyncBinding', () => {
@@ -81,5 +88,33 @@ describe('useSyncBinding', () => {
       value: 1,
       revision: 0,
     });
+  });
+
+  it('reuses a binding that was registered before the hook mounted', async () => {
+    sharedBinding = undefined;
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* SyncBindingRegistry.make;
+        const renderer = createReactRenderer({
+          syncBindingRegistry: registry,
+        });
+
+        const id = makeSyncBindingId('test:shared');
+        const existing = new SyncBinding(id, 42, 'owner');
+
+        yield* registry.activate(existing);
+
+        renderer.render(createElement(SharedBindingProbe));
+
+        const result = sharedBinding === existing;
+
+        renderer.unmount();
+
+        return result;
+      })
+    );
+
+    expect(await Effect.runPromise(program)).toBe(true);
   });
 });

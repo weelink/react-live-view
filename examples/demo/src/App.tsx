@@ -1,16 +1,21 @@
-/** biome-ignore-all lint/suspicious/noArrayIndexKey: This is just a demo */
+import { useSyncState } from '@react-live-view/runtime';
+import { useEffect, useState } from 'react';
 
-// biome-ignore lint/correctness/noUnusedImports: TODO
-import React, { useEffect, useState } from 'react';
+import { TimezoneSelector } from './TimezoneSelector.js';
+import { DEFAULT_TIME_ZONE, type TimeZone } from './timeZones.js';
 
 /**
- * The React Live View-demo.
+ * The React Live View demo.
  *
- * This component runs on the server. React Live View handles the state,
- * event handlers, and periodic updates, and pushes changes to the browser.
+ * The clock and its timezone are rendered by the server.
+ * The browser timezone preference is managed by Jotai and synchronized
+ * with the server through useSyncState.
  */
 function App() {
-  const [count, setCount] = useState(0);
+  const [timeZone] = useSyncState<TimeZone>(DEFAULT_TIME_ZONE, {
+    id: 'demo:timezone',
+  });
+
   const [date, setDate] = useState(() => new Date());
 
   useEffect(() => {
@@ -22,7 +27,7 @@ function App() {
   }, []);
 
   const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Amsterdam',
+    timeZone,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -42,7 +47,7 @@ function App() {
   const time = [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':');
 
   const formattedDate = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Amsterdam',
+    timeZone,
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -56,169 +61,92 @@ function App() {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>React Live View - Demo</title>
       </head>
-      <body
-        style={{
-          margin: 0,
-          backgroundColor: '#f1f5f9',
-          color: '#172033',
-          fontFamily: 'system-ui, sans-serif',
-        }}
-      >
-        <main
-          style={{
-            maxWidth: '42rem',
-            margin: '0 auto',
-            padding: '3rem 1.5rem',
-          }}
-        >
-          <header style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
-            <h1>React Live View</h1>
-            <p>A small demonstration of server-driven React.</p>
+
+      <body className="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
+        <main className="mx-auto flex min-h-screen max-w-3xl flex-col px-6 py-12">
+          <header className="mb-10 text-center">
+            <p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-indigo-600">Server-driven React</p>
+
+            <h1 className="text-4xl font-bold tracking-tight">React Live View</h1>
+
+            <p className="mt-3 text-slate-600">React on the server, familiar libraries in the browser.</p>
           </header>
 
-          <section
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '1rem',
-              padding: '2rem',
-              marginBottom: '1.5rem',
-              textAlign: 'center',
-              boxShadow: '0 4px 20px rgb(15 23 42 / 6%)',
-            }}
-          >
-            <h2>The clock</h2>
+          <div className="grid gap-6 md:grid-cols-[1fr_0.8fr]">
+            <section className="flex flex-col items-center rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+              <h2 className="mb-6 text-lg font-semibold">The clock</h2>
 
-            <svg
-              viewBox="0 0 200 200"
-              role="img"
-              aria-label={`The time is ${time}`}
-              style={{ width: 'min(100%, 18rem)', height: 'auto' }}
-            >
-              <circle cx="100" cy="100" r="94" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+              <svg viewBox="0 0 200 200" role="img" aria-label={`The time is ${time}`} className="w-64 h-64">
+                <circle cx="100" cy="100" r="94" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
 
-              {Array.from({ length: 60 }, (_, index) => {
-                const major = index % 5 === 0;
+                {Array.from({ length: 60 }, (_, index) => index * 6).map((angle) => {
+                  const major = angle % 30 === 0;
 
-                return (
-                  <line
-                    key={index}
-                    x1="100"
-                    y1={major ? 12 : 14}
-                    x2="100"
-                    y2={major ? 23 : 19}
-                    stroke={major ? '#334155' : '#94a3b8'}
-                    strokeWidth={major ? 2.5 : 1}
-                    transform={`rotate(${index * 6} 100 100)`}
-                  />
-                );
-              })}
+                  return (
+                    <line
+                      key={angle}
+                      x1="100"
+                      y1={major ? 12 : 14}
+                      x2="100"
+                      y2={major ? 23 : 19}
+                      stroke={major ? '#334155' : '#94a3b8'}
+                      strokeWidth={major ? 2.5 : 1}
+                      transform={`rotate(${angle} 100 100)`}
+                    />
+                  );
+                })}
 
-              <line
-                x1="100"
-                y1="100"
-                x2="100"
-                y2="59"
-                stroke="#172033"
-                strokeWidth="6"
-                strokeLinecap="round"
-                transform={`rotate(${hourAngle} 100 100)`}
-              />
+                <line
+                  x1="100"
+                  y1="100"
+                  x2="100"
+                  y2="59"
+                  stroke="#172033"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  transform={`rotate(${hourAngle} 100 100)`}
+                />
 
-              <line
-                x1="100"
-                y1="100"
-                x2="100"
-                y2="38"
-                stroke="#475569"
-                strokeWidth="4"
-                strokeLinecap="round"
-                transform={`rotate(${minuteAngle} 100 100)`}
-              />
+                <line
+                  x1="100"
+                  y1="100"
+                  x2="100"
+                  y2="38"
+                  stroke="#475569"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  transform={`rotate(${minuteAngle} 100 100)`}
+                />
 
-              <line
-                x1="100"
-                y1="112"
-                x2="100"
-                y2="27"
-                stroke="#dc2626"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                transform={`rotate(${secondAngle} 100 100)`}
-              />
+                <line
+                  x1="100"
+                  y1="112"
+                  x2="100"
+                  y2="27"
+                  stroke="#dc2626"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  transform={`rotate(${secondAngle} 100 100)`}
+                />
 
-              <circle cx="100" cy="100" r="4" fill="#dc2626" />
-            </svg>
+                <circle cx="100" cy="100" r="4" fill="#dc2626" />
+              </svg>
 
-            <p
-              style={{
-                fontSize: '2rem',
-                fontWeight: 600,
-                fontVariantNumeric: 'tabular-nums',
-                margin: '1rem 0 0.25rem',
-              }}
-            >
-              {time}
-            </p>
+              <p className="mt-5 text-4xl font-semibold tabular-nums">{time}</p>
 
-            <p style={{ color: '#64748b', margin: 0 }}>{formattedDate}</p>
-          </section>
+              <p className="mt-1 text-sm text-slate-500">{formattedDate}</p>
 
-          <section
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '1rem',
-              padding: '2rem',
-              textAlign: 'center',
-              boxShadow: '0 4px 20px rgb(15 23 42 / 6%)',
-            }}
-          >
-            <h2>The counter</h2>
+              <p className="mt-3 rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">{timeZone}</p>
+            </section>
 
-            <p style={{ color: '#64748b' }}>Current value</p>
+            <section className="flex flex-col justify-center rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+              <h2 className="mb-5 text-lg font-semibold">Preferences</h2>
 
-            <p
-              style={{
-                fontSize: '3rem',
-                fontWeight: 700,
-                fontVariantNumeric: 'tabular-nums',
-                margin: '0 0 1.5rem',
-              }}
-            >
-              {count}
-            </p>
+              <TimezoneSelector initialTimeZone={timeZone} />
+            </section>
+          </div>
 
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                gap: '0.75rem',
-                flexWrap: 'wrap',
-              }}
-            >
-              <button type="button" onClick={() => setCount((current) => current - 1)}>
-                Decrement
-              </button>
-
-              <button type="button" onClick={() => setCount((current) => current + 1)}>
-                Increment
-              </button>
-
-              <button type="button" onClick={() => setCount(0)}>
-                Reset
-              </button>
-            </div>
-          </section>
-
-          <footer
-            style={{
-              textAlign: 'center',
-              color: '#64748b',
-              fontSize: '0.875rem',
-              marginTop: '2rem',
-            }}
-          >
-            Made possible by React Live View
-          </footer>
+          <footer className="mt-auto pt-10 text-center text-sm text-slate-500">Made possible by React Live View</footer>
         </main>
       </body>
     </html>
