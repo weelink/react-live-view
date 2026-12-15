@@ -1,5 +1,13 @@
 # @react-live-view/vite
 
+## 0.0.4
+
+### Patch Changes
+
+- d191c58: Add synchronized state bindings between server and browser runtimes.
+- Updated dependencies [d191c58]
+  - @react-live-view/runtime@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes
