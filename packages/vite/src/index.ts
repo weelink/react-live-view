@@ -19,7 +19,7 @@ import {
   transformReactRefreshModule,
 } from './ReactRefresh.js';
 import { serverError, serverInfo, serverLifecycle, serverWarn } from './ServerLogger.js';
-import { createWebSocketTransport } from './WebSocketTransport.js';
+import { createWebSocketSocket } from './WebSocketTransport.js';
 
 const virtualClientModuleId = 'virtual:react-live-view/client';
 const resolvedVirtualClientModuleId = `\0${virtualClientModuleId}`;
@@ -237,20 +237,25 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     }
 
     socketServer.handleUpgrade(request, socket, head, (webSocket) => {
+      // Effect must attach its reader before the WebSocket starts flowing.
+      webSocket.pause();
       socketServer.emit('connection', webSocket, request);
 
       serverInfo('WebSocket connection accepted.', { sessionId });
 
-      const transport = createWebSocketTransport(webSocket);
+      const socket = createWebSocketSocket(webSocket);
 
       void handler
-        .connect(sessionId, transport)
+        .connectSocket(sessionId, socket)
         .then(() => {
+          // connectSocket resolves after the Session connection Fiber has
+          // acquired the Effect reader, so it is now safe to resume ws input.
+          webSocket.resume();
           serverInfo('Session connected.', { sessionId });
         })
         .catch((error: unknown) => {
           reportError(error);
-          transport.close();
+          webSocket.close();
         });
     });
   };

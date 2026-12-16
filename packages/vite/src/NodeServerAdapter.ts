@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { createDocumentHandler, type DocumentHandler } from '@react-live-view/runtime';
 import type { ComponentType } from 'react';
 import { WebSocketServer } from 'ws';
-import { createWebSocketTransport } from './WebSocketTransport.js';
+import { createWebSocketSocket } from './WebSocketTransport.js';
 
 interface ManifestEntry {
   readonly file: string;
@@ -519,14 +519,23 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
     }
 
     webSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
+      // Effect must attach its reader before the WebSocket starts flowing.
+      webSocket.pause();
       webSocketServer.emit('connection', webSocket, request);
 
-      const transport = createWebSocketTransport(webSocket);
+      const socket = createWebSocketSocket(webSocket);
 
-      void handler.connect(sessionId, transport).catch((error: unknown) => {
-        reportError(error);
-        transport.close();
-      });
+      void handler
+        .connectSocket(sessionId, socket)
+        .then(() => {
+          // connectSocket resolves after the Session connection Fiber has
+          // acquired the Effect reader, so it is now safe to resume ws input.
+          webSocket.resume();
+        })
+        .catch((error: unknown) => {
+          reportError(error);
+          webSocket.close();
+        });
     });
   };
 

@@ -2,88 +2,9 @@ import { act, createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createDocumentHandler } from '../../src/document/DocumentHandler.js';
 import { decodeProtocolMessageJson } from '../../src/protocol/ProtocolCodec.js';
-import type { DuplexTransport } from '../../src/transport/DuplexTransport.js';
+import { createTestTransport } from '../transport/TestSocket.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-interface TransportHandlers {
-  readonly message: Set<(data: string) => void>;
-  readonly close: Set<() => void>;
-  readonly error: Set<(error: Error) => void>;
-}
-
-interface TestTransport extends DuplexTransport {
-  readonly sent: string[];
-  readonly isClosed: () => boolean;
-  readonly emitMessage: (data: string) => void;
-}
-
-/**
- * Creates an in-memory transport for DocumentHandler integration tests.
- *
- * @returns A transport that records server messages and simulates closure.
- */
-const createTestTransport = (): TestTransport => {
-  const handlers: TransportHandlers = {
-    message: new Set(),
-    close: new Set(),
-    error: new Set(),
-  };
-
-  const sent: string[] = [];
-  let closed = false;
-
-  return {
-    sent,
-
-    send: (data) => {
-      if (closed) {
-        throw new Error('Cannot send through a closed test transport.');
-      }
-
-      sent.push(data);
-    },
-
-    close: () => {
-      if (closed) {
-        return;
-      }
-
-      closed = true;
-
-      for (const handler of [...handlers.close]) {
-        handler();
-      }
-    },
-
-    onMessage: (handler) => {
-      handlers.message.add(handler);
-      return () => handlers.message.delete(handler);
-    },
-
-    onClose: (handler) => {
-      handlers.close.add(handler);
-      return () => handlers.close.delete(handler);
-    },
-
-    onError: (handler) => {
-      handlers.error.add(handler);
-      return () => handlers.error.delete(handler);
-    },
-
-    isClosed: () => closed,
-
-    emitMessage: (data) => {
-      if (closed) {
-        return;
-      }
-
-      for (const handler of [...handlers.message]) {
-        handler(data);
-      }
-    },
-  };
-};
 
 /**
  * Renders a minimal complete HTML document for the integration test.
@@ -134,10 +55,10 @@ describe('DocumentHandler connection lifecycle', () => {
         }
       ).sessionId;
 
-      await handler.connect(sessionId, transport);
+      await handler.connectSocket(sessionId, transport.socket);
 
       expect(transport.isClosed()).toBe(false);
-      expect(transport.sent).toHaveLength(1);
+      await vi.waitFor(() => expect(transport.sent).toHaveLength(1));
 
       const initialMessage = decodeProtocolMessageJson(transport.sent[0]);
 
@@ -182,7 +103,7 @@ describe('DocumentHandler connection lifecycle', () => {
     const transport = createTestTransport();
 
     try {
-      await handler.connect('unknown-session-id', transport);
+      await handler.connectSocket('unknown-session-id', transport.socket);
 
       expect(transport.isClosed()).toBe(true);
       expect(transport.sent).toHaveLength(1);
@@ -221,7 +142,7 @@ describe('DocumentHandler connection lifecycle', () => {
       readonly sessionId: string;
     };
 
-    await handler.connect(bootstrapPayload.sessionId, transport);
+    await handler.connectSocket(bootstrapPayload.sessionId, transport.socket);
 
     expect(transport.isClosed()).toBe(false);
 

@@ -1,8 +1,8 @@
 import { act, createElement, useEffect } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createDocumentHandler } from '../../src/document/DocumentHandler.js';
-import type { DuplexTransport } from '../../src/transport/DuplexTransport.js';
+import { createTestTransport } from '../transport/TestSocket.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -98,18 +98,10 @@ describe('Document handler lifecycle', () => {
       App: InitialHmrApp,
     });
 
-    const messages: string[] = [];
-    let transportClosed = false;
+    const transportMessages: string[] = [];
+    const transport = createTestTransport();
 
-    const transport: DuplexTransport = {
-      send: (data) => messages.push(data),
-      close: () => {
-        transportClosed = true;
-      },
-      onMessage: () => () => {},
-      onClose: () => () => {},
-      onError: () => () => {},
-    };
+    vi.spyOn(transport, 'send').mockImplementation((data) => transportMessages.push(data));
 
     try {
       let response: Response | undefined;
@@ -129,10 +121,10 @@ describe('Document handler lifecycle', () => {
         readonly sessionId: string;
       };
 
-      await handler.connect(bootstrap.sessionId, transport);
+      await handler.connectSocket(bootstrap.sessionId, transport.socket);
 
-      expect(messages).toHaveLength(1);
-      expect(JSON.parse(messages[0]!)).toMatchObject({
+      await vi.waitFor(() => expect(transportMessages).toHaveLength(1));
+      expect(JSON.parse(transportMessages[0]!)).toMatchObject({
         type: 'host-tree-snapshot',
       });
 
@@ -140,9 +132,9 @@ describe('Document handler lifecycle', () => {
         await handler.updateApp(UpdatedHmrApp);
       });
 
-      expect(transportClosed).toBe(false);
+      expect(transport.isClosed()).toBe(false);
 
-      expect(messages).toHaveLength(1);
+      expect(transportMessages).toHaveLength(1);
 
       let updatedResponse: Response | undefined;
 
