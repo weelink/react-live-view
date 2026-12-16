@@ -61,7 +61,7 @@ describe('Session.dispatchEvent', () => {
       const session = yield* factory.make('session-test' as SessionId);
       const lease = session.attachConnection({
         send: () => undefined,
-        close: () => undefined,
+        close: () => Effect.void,
       });
 
       act(() => {
@@ -88,7 +88,7 @@ describe('Session.dispatchEvent', () => {
       const session = yield* factory.make('session-test' as SessionId);
       const lease = session.attachConnection({
         send: () => undefined,
-        close: () => undefined,
+        close: () => Effect.void,
       });
 
       act(() => {
@@ -136,7 +136,7 @@ describe('Session.dispatchEvent', () => {
       const session = yield* factory.make('session-test' as SessionId);
       const lease = session.attachConnection({
         send: () => undefined,
-        close: () => undefined,
+        close: () => Effect.void,
       });
 
       act(() => {
@@ -173,7 +173,7 @@ describe('Session.dispatchEvent', () => {
       const session = yield* factory.make('session-test' as SessionId);
       const lease = session.attachConnection({
         send: () => undefined,
-        close: () => undefined,
+        close: () => Effect.void,
       });
 
       act(() => {

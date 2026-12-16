@@ -1,11 +1,17 @@
-import { createDocumentHandler, type DuplexTransport } from '@react-live-view/runtime';
+import { createDocumentHandler } from '@react-live-view/runtime';
+import { Effect } from 'effect';
+import * as Socket from 'effect/socket/Socket';
 import { JSDOM } from 'jsdom';
 import { createElement, useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
 interface InMemoryTransportPair {
-  readonly client: DuplexTransport;
-  readonly server: DuplexTransport;
+  readonly client: {
+    readonly send: (data: string) => void;
+    readonly onMessage: (handler: (data: string) => void) => void;
+    readonly close: () => void;
+  };
+  readonly server: Socket.Socket;
 }
 
 interface BootstrapPayload {
@@ -142,113 +148,78 @@ const findEventBinding = (nodes: readonly HostNodeSnapshot[], propName: string):
   return undefined;
 };
 
-export const createInMemoryTransportPair = (): InMemoryTransportPair => {
-  interface Endpoint {
-    closed: boolean;
-    pendingMessages: string[];
-    messageListeners: Set<(data: string) => void>;
-    closeListeners: Set<() => void>;
-    errorListeners: Set<(error: Error) => void>;
+type WebSocketListener = (event: { readonly data?: unknown; readonly code?: number; readonly reason?: string }) => void;
+
+class InMemoryWebSocket {
+  readyState = 1;
+  binaryType = 'arraybuffer';
+  peer: InMemoryWebSocket | undefined;
+  private readonly listeners = new Map<string, Set<WebSocketListener>>();
+
+  addEventListener(type: string, listener: WebSocketListener): void {
+    const listeners = this.listeners.get(type) ?? new Set<WebSocketListener>();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
   }
 
-  const createEndpoint = (): Endpoint => ({
-    closed: false,
-    pendingMessages: [],
-    messageListeners: new Set(),
-    closeListeners: new Set(),
-    errorListeners: new Set(),
-  });
+  removeEventListener(type: string, listener: WebSocketListener): void {
+    this.listeners.get(type)?.delete(listener);
+  }
 
-  const client = createEndpoint();
-  const server = createEndpoint();
+  send(data: string): void {
+    if (this.readyState !== 1) {
+      throw new Error('Cannot send through a closed in-memory WebSocket.');
+    }
+    this.peer?.dispatch('message', { data });
+  }
 
-  const closePair = (): void => {
-    if (client.closed && server.closed) {
+  close(): void {
+    if (this.readyState === 3) {
       return;
     }
+    this.readyState = 3;
+    this.dispatch('close', { code: 1000, reason: '' });
+    this.peer?.closeFromPeer();
+  }
 
-    client.closed = true;
-    server.closed = true;
+  pause(): void {}
+  resume(): void {}
 
-    const clientListeners = [...client.closeListeners];
-    const serverListeners = [...server.closeListeners];
-
-    client.pendingMessages = [];
-    server.pendingMessages = [];
-
-    client.messageListeners.clear();
-    server.messageListeners.clear();
-    client.closeListeners.clear();
-    server.closeListeners.clear();
-    client.errorListeners.clear();
-    server.errorListeners.clear();
-
-    for (const listener of clientListeners) {
-      listener();
+  closeFromPeer(): void {
+    if (this.readyState === 3) {
+      return;
     }
+    this.readyState = 3;
+    this.dispatch('close', { code: 1000, reason: '' });
+  }
 
-    for (const listener of serverListeners) {
-      listener();
+  dispatch(type: string, event: { readonly data?: unknown; readonly code?: number; readonly reason?: string }): void {
+    for (const listener of [...(this.listeners.get(type) ?? [])]) {
+      listener(event);
     }
-  };
+  }
+}
 
-  const createTransport = (local: Endpoint, remote: Endpoint): DuplexTransport => ({
-    send: (data) => {
-      if (local.closed || remote.closed) {
-        throw new Error('Cannot send through a closed transport.');
-      }
+export const createInMemoryTransportPair = (): InMemoryTransportPair => {
+  const clientSocket = new InMemoryWebSocket();
+  const serverSocket = new InMemoryWebSocket();
+  clientSocket.peer = serverSocket;
+  serverSocket.peer = clientSocket;
 
-      if (remote.messageListeners.size === 0) {
-        remote.pendingMessages.push(data);
-        return;
-      }
-
-      for (const listener of [...remote.messageListeners]) {
-        listener(data);
-      }
-    },
-
-    close: closePair,
-
-    onMessage: (handler) => {
-      if (local.closed) {
-        return () => {};
-      }
-
-      local.messageListeners.add(handler);
-
-      if (local.pendingMessages.length > 0) {
-        for (const message of local.pendingMessages.splice(0)) {
-          handler(message);
-        }
-      }
-
-      return () => local.messageListeners.delete(handler);
-    },
-
-    onClose: (handler) => {
-      if (local.closed) {
-        handler();
-        return () => {};
-      }
-
-      local.closeListeners.add(handler);
-      return () => local.closeListeners.delete(handler);
-    },
-
-    onError: (handler) => {
-      if (local.closed) {
-        return () => {};
-      }
-
-      local.errorListeners.add(handler);
-      return () => local.errorListeners.delete(handler);
-    },
-  });
+  const server = Effect.runSync(
+    Socket.fromWebSocket(
+      Effect.acquireRelease(Effect.succeed(serverSocket as never), (accepted) => Effect.sync(() => accepted.close())),
+      { disableReconnects: true }
+    )
+  );
 
   return {
-    client: createTransport(client, server),
-    server: createTransport(server, client),
+    client: {
+      send: (data) => clientSocket.send(data),
+      onMessage: (handler) => clientSocket.addEventListener('message', (event) => handler(String(event.data))),
+      close: () => clientSocket.close(),
+    },
+    server,
   };
 };
 
@@ -276,7 +247,7 @@ describe('DocumentHandler integration', () => {
 
       transport.client.onMessage(resolveMessage);
 
-      await handler.connect(bootstrap.sessionId, transport.server);
+      await handler.connectSocket(bootstrap.sessionId, transport.server);
 
       const message = JSON.parse(await messagePromise) as {
         readonly protocolVersion: number;
@@ -323,7 +294,7 @@ describe('DocumentHandler integration', () => {
         throw new Error('The rendered Host Tree has no onClick event binding.');
       }
 
-      await handler.connect(bootstrap.sessionId, transport.server);
+      await handler.connectSocket(bootstrap.sessionId, transport.server);
 
       transport.client.send(
         JSON.stringify({
@@ -391,7 +362,7 @@ describe('DocumentHandler integration', () => {
 
       transport.client.onMessage(resolveMessage);
 
-      await handler.connect(bootstrap.sessionId, transport.server);
+      await handler.connectSocket(bootstrap.sessionId, transport.server);
 
       const initialMessage = JSON.parse(await messagePromise) as {
         readonly type: string;

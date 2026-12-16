@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Context, Effect, Layer, Option, Scope } from 'effect';
+import { Context, Effect, Layer, Option, Queue, Scope } from 'effect';
 
 import type {
   ClientEventMessage,
@@ -95,16 +95,52 @@ export class SessionFactory extends Context.Service<
               }
             };
 
-            const sendToConnection = (active: ActiveConnection, message: SessionServerMessage): void => {
-              try {
-                active.connection.send(message);
-              } catch (error) {
-                if (activeConnection === active) {
-                  activeConnection = undefined;
-                }
+            const outbound = yield* Queue.bounded<{
+              readonly active: ActiveConnection;
+              readonly message: SessionServerMessage;
+            }>(256);
 
-                closeConnection(active.connection, reportError);
-                throw error;
+            // One scoped sender preserves ordering and lets Effect Socket apply
+            // backpressure without blocking React renderer callbacks.
+            yield* Effect.forkIn(
+              Effect.forever(
+                Effect.gen(function* () {
+                  const item = yield* Queue.take(outbound);
+                  if (activeConnection === item.active) {
+                    yield* item.active.connection.send(item.message).pipe(
+                      Effect.catch((error) =>
+                        Effect.sync(() => {
+                          reportError('Failed to send a Session message.', error);
+                          // A send may fail after a replacement connection has
+                          // already been attached. Only retire the connection whose
+                          // write failed; never close its replacement.
+                          if (activeConnection === item.active) {
+                            activeConnection = undefined;
+                            Effect.runFork(item.active.connection.close());
+                          }
+                        })
+                      )
+                    );
+                  }
+                })
+              ),
+              scope,
+              { startImmediately: true }
+            );
+
+            const sendToConnection = (active: ActiveConnection, message: SessionServerMessage): void => {
+              if (activeConnection !== active) {
+                return;
+              }
+              if (!Queue.offerUnsafe(outbound, { active, message })) {
+                // Do not silently lose protocol state. Force reconnect so the
+                // client receives a complete Host Tree and binding snapshot.
+                activeConnection = undefined;
+                reportError(
+                  'The Session outbound mailbox is full; closing the connection for recovery.',
+                  new Error('Outbound mailbox capacity exceeded.')
+                );
+                Effect.runFork(active.connection.close());
               }
             };
 
@@ -507,11 +543,15 @@ export class SessionFactory extends Context.Service<
  * @param reportError Reports a failure to close the connection.
  */
 const closeConnection = (connection: SessionConnection, reportError: ErrorReporter): void => {
-  try {
-    connection.close();
-  } catch (error) {
-    reportError('Failed to close a Session connection.', error);
-  }
+  Effect.runFork(
+    connection.close().pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          reportError('Failed to close a Session connection.', error);
+        })
+      )
+    )
+  );
 };
 
 /**

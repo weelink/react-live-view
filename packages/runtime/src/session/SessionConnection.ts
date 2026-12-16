@@ -1,3 +1,5 @@
+import type { Effect } from 'effect';
+
 import type {
   HostTreeCommitMessage,
   HostTreeSnapshotMessage,
@@ -18,8 +20,8 @@ export type SessionServerMessage =
  * Transport-independent interface for an active Session connection.
  *
  * The transport adapter is responsible for encoding messages and delivering
- * them to the connected client. Both methods are synchronous from the
- * Session's perspective; transport failures are reported by throwing.
+ * them to the connected client. Both operations are Effects so transport
+ * backpressure and shutdown remain under Effect supervision.
  */
 export interface SessionConnection {
   /**
@@ -27,14 +29,14 @@ export interface SessionConnection {
    *
    * @param message The message to send.
    */
-  readonly send: (message: SessionServerMessage) => void;
+  readonly send: (message: SessionServerMessage) => Effect.Effect<void>;
 
   /**
    * Closes the underlying transport.
    *
    * Implementations should make this operation idempotent.
    */
-  readonly close: () => void;
+  readonly close: () => Effect.Effect<void>;
 }
 
 declare const SessionConnectionLeaseBrand: unique symbol;

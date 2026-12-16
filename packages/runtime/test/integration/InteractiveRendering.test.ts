@@ -3,7 +3,7 @@
 import { Effect, ManagedRuntime, Option } from 'effect';
 import { act, createElement, useState } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { HostTreeClient } from '../../src/client/HostTreeClient.js';
 import { HostTreeStore } from '../../src/client/HostTreeStore.js';
@@ -126,17 +126,14 @@ describe('Interactive rendering integration', () => {
       });
 
       const connection = {
-        send: (message: SessionServerMessage) => {
-          client.receive(message);
-        },
-        close: () => undefined,
+        send: (message: SessionServerMessage) => Effect.sync(() => client.receive(message)),
+        close: () => Effect.void,
       };
 
       lease = session.attachConnection(connection);
 
+      await vi.waitFor(() => expect(store.getRevision()).toBeGreaterThan(0));
       const initialRevision = store.getRevision();
-
-      expect(initialRevision).toBeGreaterThan(0);
 
       // Hydrate the complete document. React DOM owns all browser DOM updates.
       let eventWork: Promise<void> | undefined;

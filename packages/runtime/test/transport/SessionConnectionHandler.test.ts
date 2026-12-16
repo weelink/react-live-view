@@ -9,112 +9,8 @@ import {
   type SessionConnectionLease,
 } from '../../src/session/SessionConnection.js';
 import type { SessionId } from '../../src/session/SessionId.js';
-import type { DuplexTransport } from '../../src/transport/DuplexTransport.js';
 import { createSessionConnectionHandler } from '../../src/transport/SessionConnectionHandler.js';
-
-interface TransportHandlers {
-  readonly message: Set<(data: string) => void>;
-  readonly close: Set<() => void>;
-  readonly error: Set<(error: Error) => void>;
-}
-
-interface TestTransport extends DuplexTransport {
-  readonly sent: string[];
-  readonly isClosed: () => boolean;
-  readonly emitMessage: (data: string) => void;
-  readonly emitError: (error: Error) => void;
-  readonly listenerCount: () => {
-    readonly message: number;
-    readonly close: number;
-    readonly error: number;
-  };
-}
-
-/**
- * Creates an in-memory transport for connection-handler tests.
- *
- * @returns A transport with helpers for simulating incoming messages and
- * inspecting outgoing messages.
- */
-const createTestTransport = (): TestTransport => {
-  const handlers: TransportHandlers = {
-    message: new Set(),
-    close: new Set(),
-    error: new Set(),
-  };
-
-  const sent: string[] = [];
-  let closed = false;
-
-  const transport: TestTransport = {
-    sent,
-
-    send: (data) => {
-      if (closed) {
-        throw new Error('Cannot send through a closed test transport.');
-      }
-
-      sent.push(data);
-    },
-
-    close: () => {
-      if (closed) {
-        return;
-      }
-
-      closed = true;
-
-      for (const handler of [...handlers.close]) {
-        handler();
-      }
-    },
-
-    onMessage: (handler) => {
-      handlers.message.add(handler);
-      return () => handlers.message.delete(handler);
-    },
-
-    onClose: (handler) => {
-      handlers.close.add(handler);
-      return () => handlers.close.delete(handler);
-    },
-
-    onError: (handler) => {
-      handlers.error.add(handler);
-      return () => handlers.error.delete(handler);
-    },
-
-    isClosed: () => closed,
-
-    emitMessage: (data) => {
-      if (closed) {
-        return;
-      }
-
-      for (const handler of [...handlers.message]) {
-        handler(data);
-      }
-    },
-
-    emitError: (error) => {
-      if (closed) {
-        return;
-      }
-
-      for (const handler of [...handlers.error]) {
-        handler(error);
-      }
-    },
-
-    listenerCount: () => ({
-      message: handlers.message.size,
-      close: handlers.close.size,
-      error: handlers.error.size,
-    }),
-  };
-
-  return transport;
-};
+import { createTestTransport } from './TestSocket.js';
 
 interface FakeActiveConnection {
   readonly lease: SessionConnectionLease;
@@ -160,7 +56,9 @@ const createFakeSession = async (): Promise<FakeSession> => {
         connection,
       };
 
-      previous?.connection.close();
+      if (previous !== undefined) {
+        Effect.runFork(previous.connection.close());
+      }
 
       return lease;
     },
@@ -169,7 +67,7 @@ const createFakeSession = async (): Promise<FakeSession> => {
       if (activeConnection?.lease === lease) {
         const connection = activeConnection.connection;
         activeConnection = undefined;
-        connection.close();
+        Effect.runFork(connection.close());
       }
     },
 
@@ -229,7 +127,7 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       expect(fakeSession.getActiveConnection()).toBeDefined();
       expect(transport.isClosed()).toBe(false);
@@ -253,17 +151,23 @@ describe('SessionConnectionHandler', () => {
     vi.spyOn(fakeSession.session, 'attachConnection').mockImplementation((connection) => {
       const lease = attachConnection(connection);
 
-      try {
-        connection.send({
-          protocolVersion: 1,
-          type: 'host-tree-snapshot',
-          hostRevision: 0,
-          snapshot: { root: [] },
-        });
-      } catch (error) {
-        fakeSession.session.detachConnection(lease);
-        throw error;
-      }
+      Effect.runFork(
+        connection
+          .send({
+            protocolVersion: 1,
+            type: 'host-tree-snapshot',
+            hostRevision: 0,
+            snapshot: { root: [] },
+          })
+          .pipe(
+            Effect.catch((sendError) =>
+              Effect.sync(() => {
+                onError(sendError);
+                fakeSession.session.detachConnection(lease);
+              })
+            )
+          )
+      );
 
       return lease;
     });
@@ -274,14 +178,16 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       await vi.waitFor(() => {
         expect(transport.isClosed()).toBe(true);
+        // Effect Socket removes its active handlers but retains one no-op
+        // error listener to safely absorb late WebSocket errors.
         expect(transport.listenerCount()).toEqual({
           message: 0,
           close: 0,
-          error: 0,
+          error: 1,
         });
         expect(fakeSession.getActiveConnection()).toBeUndefined();
       });
@@ -301,7 +207,7 @@ describe('SessionConnectionHandler', () => {
       onError,
     });
 
-    await Effect.runPromise(handler.connect(sessionId, transport));
+    await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
     expect(transport.isClosed()).toBe(true);
     expect(transport.sent).toHaveLength(1);
@@ -321,7 +227,7 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       transport.emitMessage(
         JSON.stringify({
@@ -359,12 +265,23 @@ describe('SessionConnectionHandler', () => {
       }
 
       if (active.lease === lease) {
-        active.connection.send({
-          protocolVersion: 1,
-          type: 'host-tree-snapshot',
-          hostRevision: 0,
-          snapshot: { root: [] },
-        });
+        Effect.runFork(
+          active.connection
+            .send({
+              protocolVersion: 1,
+              type: 'host-tree-snapshot',
+              hostRevision: 0,
+              snapshot: { root: [] },
+            })
+            .pipe(
+              Effect.catch((sendError) =>
+                Effect.sync(() => {
+                  onError(sendError);
+                  fakeSession.session.detachConnection(lease);
+                })
+              )
+            )
+        );
       }
     });
 
@@ -374,7 +291,7 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       transport.emitMessage(
         JSON.stringify({
@@ -404,7 +321,7 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       const message = createClickMessage();
 
@@ -433,7 +350,7 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       transport.emitMessage('{invalid-json');
 
@@ -459,7 +376,7 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       transport.emitMessage(
         JSON.stringify({
@@ -494,7 +411,7 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       transport.emitError(error);
 
@@ -519,16 +436,16 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, firstTransport));
+      await Effect.runPromise(handler.connectSocket(sessionId, firstTransport.socket));
       const firstLease = fakeSession.getActiveConnection()?.lease;
 
-      await Effect.runPromise(handler.connect(sessionId, secondTransport));
+      await Effect.runPromise(handler.connectSocket(sessionId, secondTransport.socket));
       const secondLease = fakeSession.getActiveConnection()?.lease;
 
       expect(firstLease).toBeDefined();
       expect(secondLease).toBeDefined();
       expect(secondLease).not.toBe(firstLease);
-      expect(firstTransport.isClosed()).toBe(true);
+      await vi.waitFor(() => expect(firstTransport.isClosed()).toBe(true));
       expect(secondTransport.isClosed()).toBe(false);
       expect(fakeSession.getActiveConnection()?.lease).toBe(secondLease);
 
@@ -555,17 +472,21 @@ describe('SessionConnectionHandler', () => {
     });
 
     try {
-      await Effect.runPromise(handler.connect(sessionId, transport));
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
       const active = fakeSession.getActiveConnection();
 
-      active?.connection.send({
-        protocolVersion: 1,
-        type: 'host-tree-commit',
-        commitId: 'commit-1',
-        hostRevision: 1,
-        mutations: [],
-      });
+      if (active) {
+        await Effect.runPromise(
+          active.connection.send({
+            protocolVersion: 1,
+            type: 'host-tree-commit',
+            commitId: 'commit-1',
+            hostRevision: 1,
+            mutations: [],
+          })
+        );
+      }
 
       expect(transport.sent).toHaveLength(1);
       expect(JSON.parse(transport.sent[0])).toEqual({
@@ -588,7 +509,7 @@ describe('SessionConnectionHandler', () => {
       getSession: () => Effect.succeed(Option.some(fakeSession.session)),
     });
 
-    await Effect.runPromise(handler.connect(sessionId, transport));
+    await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
     expect(fakeSession.getActiveConnection()).toBeDefined();
     expect(transport.isClosed()).toBe(false);
@@ -607,9 +528,9 @@ describe('SessionConnectionHandler', () => {
       getSession: () => Effect.succeed(Option.some(fakeSession.session)),
     });
 
-    await Effect.runPromise(handler.connect(sessionId, transport));
+    await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
 
-    expect(transport.onMessage).toBeDefined();
+    expect(transport.listenerCount().message).toBeGreaterThan(0);
 
     await closeSessionScope(fakeSession.scope);
 
@@ -622,5 +543,8 @@ describe('SessionConnectionHandler', () => {
     );
 
     expect(fakeSession.sendSnapshot).not.toHaveBeenCalled();
+    expect(transport.listenerCount()).toEqual({ message: 0, close: 0, error: 1 });
+    // A late error after scope cleanup is absorbed by Effect Socket's sentinel.
+    expect(() => transport.emitError(new Error('Late WebSocket error.'))).not.toThrow();
   });
 });

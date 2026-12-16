@@ -1,10 +1,10 @@
 import { Effect, Exit, ManagedRuntime, Option } from 'effect';
+import type * as Socket from 'effect/socket/Socket';
 import type { ComponentType } from 'react';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { SessionFactory } from '../session/SessionFactory.js';
 import type { SessionId } from '../session/SessionId.js';
 import { SessionManager } from '../session/SessionManager.js';
-import type { DuplexTransport } from '../transport/DuplexTransport.js';
 import { createSessionConnectionHandler } from '../transport/SessionConnectionHandler.js';
 import { renderDocument } from './DocumentRenderer.js';
 
@@ -66,13 +66,14 @@ export interface DocumentHandler {
   readonly fetch: (request: Request) => Promise<Response>;
 
   /**
-   * Attaches a transport to an existing Session.
+   * Attaches an Effect Socket directly to an existing Session.
    *
    * @param sessionId The Session identifier from the document bootstrap payload.
-   * @param transport The bidirectional text transport.
+   * @param socket The accepted Effect Socket.
    * @returns A Promise that resolves after the connection has been attached.
+   * @internal
    */
-  readonly connect: (sessionId: string, transport: DuplexTransport) => Promise<void>;
+  readonly connectSocket: (sessionId: string, socket: Socket.Socket) => Promise<void>;
 
   /**
    * Replaces the application component used by this handler.
@@ -237,8 +238,8 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
     return runtime.runPromise(program);
   };
 
-  const connect = (sessionId: string, transport: DuplexTransport): Promise<void> =>
-    runtime.runPromise(connectionHandler.connect(sessionId as SessionId, transport));
+  const connectSocket = (sessionId: string, socket: Socket.Socket): Promise<void> =>
+    runtime.runPromise(connectionHandler.connectSocket(sessionId as SessionId, socket));
 
   const updateApp = (App: ComponentType): Promise<void> =>
     runtime.runPromise(
@@ -250,7 +251,7 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
 
   return {
     fetch,
-    connect,
+    connectSocket,
     updateApp,
     dispose: () => runtime.dispose(),
   };

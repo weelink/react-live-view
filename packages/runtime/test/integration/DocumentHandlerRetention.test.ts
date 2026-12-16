@@ -4,86 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDocumentHandler } from '../../src/document/DocumentHandler.js';
 import { decodeProtocolMessageJson } from '../../src/protocol/ProtocolCodec.js';
 import type { HostTreeSnapshot } from '../../src/renderer/HostTreeSnapshot.js';
-import type { DuplexTransport } from '../../src/transport/DuplexTransport.js';
+import { createTestTransport } from '../transport/TestSocket.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-interface TransportHandlers {
-  readonly message: Set<(data: string) => void>;
-  readonly close: Set<() => void>;
-  readonly error: Set<(error: Error) => void>;
-}
-
-interface TestTransport extends DuplexTransport {
-  readonly sent: string[];
-  readonly isClosed: () => boolean;
-  readonly listenerCount: () => number;
-  readonly emitMessage: (data: string) => void;
-}
-
-const createTestTransport = (): TestTransport => {
-  const handlers: TransportHandlers = {
-    message: new Set(),
-    close: new Set(),
-    error: new Set(),
-  };
-
-  const sent: string[] = [];
-  let closed = false;
-
-  return {
-    sent,
-
-    send: (data) => {
-      if (closed) {
-        throw new Error('Cannot send through a closed test transport.');
-      }
-
-      sent.push(data);
-    },
-
-    close: () => {
-      if (closed) {
-        return;
-      }
-
-      closed = true;
-
-      for (const handler of [...handlers.close]) {
-        handler();
-      }
-    },
-
-    onMessage: (handler) => {
-      handlers.message.add(handler);
-      return () => handlers.message.delete(handler);
-    },
-
-    onClose: (handler) => {
-      handlers.close.add(handler);
-      return () => handlers.close.delete(handler);
-    },
-
-    onError: (handler) => {
-      handlers.error.add(handler);
-      return () => handlers.error.delete(handler);
-    },
-
-    isClosed: () => closed,
-
-    listenerCount: () => handlers.message.size + handlers.close.size + handlers.error.size,
-
-    emitMessage: (data) => {
-      if (closed) {
-        return;
-      }
-
-      for (const handler of [...handlers.message]) {
-        handler(data);
-      }
-    },
-  };
-};
 
 const CounterApp = () => {
   const [count, setCount] = useState(0);
@@ -172,10 +95,10 @@ describe('DocumentHandler Session retention', () => {
 
       const sessionId = await getSessionId(response!);
 
-      await handler.connect(sessionId, firstTransport);
+      await handler.connectSocket(sessionId, firstTransport.socket);
 
       expect(firstTransport.isClosed()).toBe(false);
-      expect(firstTransport.sent).toHaveLength(1);
+      await vi.waitFor(() => expect(firstTransport.sent).toHaveLength(1));
 
       const initialMessage = decodeProtocolMessageJson(firstTransport.sent[0]!);
 
@@ -236,13 +159,15 @@ describe('DocumentHandler Session retention', () => {
       firstTransport.close();
 
       await vi.waitFor(() => {
-        expect(firstTransport.listenerCount()).toBe(0);
+        // Effect Socket retains a no-op error listener for late handshake errors.
+        expect(firstTransport.listenerCount()).toEqual({ message: 0, close: 0, error: 1 });
       });
+      expect(() => firstTransport.emitError(new Error('Late WebSocket error.'))).not.toThrow();
 
-      await handler.connect(sessionId, secondTransport);
+      await handler.connectSocket(sessionId, secondTransport.socket);
 
       expect(secondTransport.isClosed()).toBe(false);
-      expect(secondTransport.sent).toHaveLength(1);
+      await vi.waitFor(() => expect(secondTransport.sent).toHaveLength(1));
 
       const reconnectMessage = decodeProtocolMessageJson(secondTransport.sent[0]!);
 

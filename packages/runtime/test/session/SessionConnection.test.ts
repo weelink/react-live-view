@@ -17,10 +17,12 @@ const makeConnection = () => {
   return {
     messages,
     connection: {
-      send: vi.fn((message: SessionServerMessage) => {
-        messages.push(message);
-      }),
-      close: vi.fn(),
+      send: vi.fn((message: SessionServerMessage) =>
+        Effect.sync(() => {
+          messages.push(message);
+        })
+      ),
+      close: vi.fn(() => Effect.void),
     },
   };
 };
@@ -36,7 +38,7 @@ describe('Session connection delivery', () => {
 
           const lease = session.attachConnection(connection);
 
-          expect(messages).toHaveLength(1);
+          yield* Effect.promise(() => vi.waitFor(() => expect(messages).toHaveLength(1)));
           expect(messages[0]).toMatchObject({
             type: 'host-tree-snapshot',
             hostRevision: 0,
@@ -47,7 +49,7 @@ describe('Session connection delivery', () => {
             session.renderer.render(createElement('div', null, 'First'));
           });
 
-          expect(messages).toHaveLength(2);
+          yield* Effect.promise(() => vi.waitFor(() => expect(messages).toHaveLength(2)));
           expect(messages[1]).toMatchObject({
             type: 'host-tree-commit',
             hostRevision: 1,
@@ -74,7 +76,7 @@ describe('Session connection delivery', () => {
             session.renderer.render(createElement('div', null, 'Second'));
           });
 
-          expect(messages).toHaveLength(3);
+          yield* Effect.promise(() => vi.waitFor(() => expect(messages).toHaveLength(3)));
           expect(messages[2]).toMatchObject({
             type: 'host-tree-commit',
             hostRevision: 2,
@@ -87,7 +89,7 @@ describe('Session connection delivery', () => {
           });
 
           session.detachConnection(lease);
-          expect(connection.close).toHaveBeenCalledOnce();
+          yield* Effect.promise(() => vi.waitFor(() => expect(connection.close).toHaveBeenCalledOnce()));
         })
       );
     });
@@ -107,7 +109,7 @@ describe('Session connection delivery', () => {
           const { connection, messages } = makeConnection();
           session.attachConnection(connection);
 
-          expect(messages).toHaveLength(1);
+          yield* Effect.promise(() => vi.waitFor(() => expect(messages).toHaveLength(1)));
           expect(messages[0]).toMatchObject({
             type: 'host-tree-snapshot',
             hostRevision: 1,
@@ -167,11 +169,15 @@ describe('Session connection delivery', () => {
             session.renderer.render(createElement('section', null, 'Updated'));
           });
 
+          // Wait for the queued initial snapshot and render commit before
+          // measuring the message count for the explicit recovery snapshot.
+          yield* Effect.promise(() => vi.waitFor(() => expect(messages).toHaveLength(2)));
+
           const previousMessageCount = messages.length;
 
           session.sendSnapshot(lease);
 
-          expect(messages).toHaveLength(previousMessageCount + 1);
+          yield* Effect.promise(() => vi.waitFor(() => expect(messages).toHaveLength(previousMessageCount + 1)));
           expect(messages.at(-1)).toMatchObject({
             type: 'host-tree-snapshot',
             hostRevision: 1,
@@ -203,7 +209,7 @@ describe('Session connection delivery', () => {
         })
       );
 
-      expect(connection?.connection.close).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(connection?.connection.close).toHaveBeenCalledOnce());
     });
   });
 
@@ -215,18 +221,16 @@ describe('Session connection delivery', () => {
           const session = yield* factory.make('session-test' as SessionId);
           const { connection } = makeConnection();
           const lease = session.attachConnection(connection);
+          yield* Effect.promise(() => vi.waitFor(() => expect(connection.send).toHaveBeenCalledOnce()));
           const error = new Error('Snapshot delivery failed.');
 
-          connection.send.mockImplementationOnce(() => {
-            throw error;
-          });
+          connection.send.mockImplementationOnce(() => Effect.fail(error));
 
-          expect(() => session.sendSnapshot(lease)).toThrow(error);
-          expect(connection.close).toHaveBeenCalledOnce();
+          session.sendSnapshot(lease);
+          yield* Effect.promise(() => vi.waitFor(() => expect(connection.close).toHaveBeenCalledOnce()));
 
           // The Session remains usable without the failed connection.
           session.sendSnapshot(lease);
-
           session.renderer.render(createElement('div', null, 'Still rendering'));
 
           expect(connection.send).toHaveBeenCalledTimes(2);
@@ -246,17 +250,15 @@ describe('Session connection delivery', () => {
             const session = yield* factory.make('session-test' as SessionId);
             const { connection, messages } = makeConnection();
             session.attachConnection(connection);
+            yield* Effect.promise(() => vi.waitFor(() => expect(connection.send).toHaveBeenCalledOnce()));
 
             const error = new Error('Commit delivery failed.');
-
-            connection.send.mockImplementationOnce(() => {
-              throw error;
-            });
+            connection.send.mockImplementationOnce(() => Effect.fail(error));
 
             session.renderer.render(createElement('div', null, 'First update'));
 
-            expect(connection.close).toHaveBeenCalledOnce();
-            expect(reportError).toHaveBeenCalledWith('Failed to deliver a Session Host Tree update.', error);
+            yield* Effect.promise(() => vi.waitFor(() => expect(connection.close).toHaveBeenCalledOnce()));
+            expect(reportError).toHaveBeenCalledWith('Failed to send a Session message.', error);
 
             // Subsequent commits must not use the failed connection.
             session.renderer.render(createElement('div', null, 'Second update'));
