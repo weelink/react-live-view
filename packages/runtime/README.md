@@ -25,7 +25,7 @@ React Live View keeps the Server Component React tree on the server.
 - The browser uses React DOM to update the actual document.
 - Client Component references are represented explicitly in the Host Tree protocol.
 
-The runtime is transport- and server-framework-agnostic. It uses Web Standard `Request` and `Response` objects for document handling and defines a small interface for bidirectional transports.
+The runtime is server-framework-agnostic and uses Web Standard `Request` and `Response` objects for document handling. Its connection layer is implemented with Effect Socket; framework integrations are responsible for accepting WebSocket connections and adapting them to that internal connection layer.
 
 For a ready-to-use Vite development integration, see [`@react-live-view/vite`](https://www.npmjs.com/package/@react-live-view/vite).
 
@@ -47,11 +47,10 @@ const handler = createDocumentHandler({
 
 The returned handler exposes the following methods:
 
-| Method                          | Description                                                |
-| ------------------------------- | ---------------------------------------------------------- |
-| `fetch(request)`                | Creates a Session and returns the rendered HTML document.  |
-| `connect(sessionId, transport)` | Attaches a bidirectional transport to an existing Session. |
-| `dispose()`                     | Disposes the handler and its application runtime.          |
+| Method           | Description                                               |
+| ---------------- | --------------------------------------------------------- |
+| `fetch(request)` | Creates a Session and returns the rendered HTML document. |
+| `dispose()`      | Disposes the handler and its application runtime.         |
 
 A successful `GET` request creates a new Session. The response contains the rendered document and the bootstrap data needed by the browser runtime.
 
@@ -80,33 +79,20 @@ Both values default to 30 seconds.
 
 ### Transport integration
 
-A server adapter supplies a transport implementing `DuplexTransport`:
+The runtime's Session connection handler consumes Effect Socket connections. The
+connection entry point on `DocumentHandler` is an internal integration detail,
+not part of the supported public API. In particular, the runtime no longer
+exports the callback-based `DuplexTransport` interface, and
+`handler.connect(sessionId, transport)` is not available.
 
-```ts
-import type { DuplexTransport } from '@react-live-view/runtime';
-```
+Use a framework adapter to accept browser WebSocket connections and connect
+them to the runtime. The supported Vite integration is provided by
+`@react-live-view/vite`; its Node.js server adapter manages the WebSocket
+server and Session connections for you. See the
+[Vite integration documentation](https://www.npmjs.com/package/@react-live-view/vite)
+for setup instructions.
 
-The interface is:
-
-```ts
-interface DuplexTransport {
-  send(data: string): void;
-  close(): void;
-  onMessage(handler: (data: string) => void): () => void;
-  onClose(handler: () => void): () => void;
-  onError(handler: (error: Error) => void): () => void;
-}
-```
-
-When the adapter receives a connection for a Session, it passes the Session ID and transport to the document handler:
-
-```ts
-await handler.connect(sessionId, transport);
-```
-
-The adapter is responsible for implementing the actual transport, handling incoming connections and routing them to the correct handler.
-
-When the application server shuts down, dispose the handler:
+When the application server shuts down, dispose the document handler:
 
 ```ts
 await handler.dispose();
