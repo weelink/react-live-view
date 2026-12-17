@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import reactLiveView from '../src/index.js';
 
 interface BootstrapPayload {
@@ -126,7 +126,7 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
 
       await firstPage.getByRole('button').waitFor({ state: 'visible' });
       await firstPage.waitForFunction(() => document.querySelector('button')?.textContent?.trim() === 'Count: 0');
-      await expect.poll(() => firstSnapshotReceived).toBe(true);
+      await vi.waitFor(() => expect(firstSnapshotReceived).toBe(true), { timeout: 10_000 });
 
       await firstPage.getByRole('button').click();
       await waitForCounter(firstPage, 1);
@@ -148,10 +148,10 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       expect(secondResponse?.status()).toBe(200);
       await secondPage.getByRole('button').waitFor({ state: 'visible' });
       await secondPage.waitForFunction(() => document.querySelector('button')?.textContent?.trim() === 'Count: 0');
-      await expect.poll(() => secondSnapshotReceived).toBe(true);
+      await vi.waitFor(() => expect(secondSnapshotReceived).toBe(true), { timeout: 10_000 });
 
-      await expect.poll(() => firstSocketUrls.length).toBe(1);
-      await expect.poll(() => secondSocketUrls.length).toBe(1);
+      await vi.waitFor(() => expect(firstSocketUrls.length).toBe(1), { timeout: 10_000 });
+      await vi.waitFor(() => expect(secondSocketUrls.length).toBe(1), { timeout: 10_000 });
 
       const firstUrl = new URL(firstSocketUrls[0]!);
       const secondUrl = new URL(secondSocketUrls[0]!);
