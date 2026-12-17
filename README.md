@@ -121,6 +121,14 @@ pnpm dev
 
 Open the local URL printed by Vite.
 
+## Demo
+
+The [demo application](examples/demo/README.md) demonstrates the `browser`, `user`, and `application` scopes of `useSyncReducer`. Run it with:
+
+```bash
+pnpm --filter @react-live-view/example-demo dev
+```
+
 ## Client Components
 
 Modules marked with `"use client"` are loaded in the browser instead of being evaluated in the server runtime.
