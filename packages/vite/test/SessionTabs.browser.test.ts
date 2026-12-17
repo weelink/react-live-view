@@ -211,8 +211,15 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
 
       const firstUrl = new URL(firstSocketUrls[0]!);
       const secondUrl = new URL(secondSocketUrls[0]!);
+      const firstPageBootstrap = JSON.parse((await firstPage.locator('#rlv-bootstrap').textContent())!) as BootstrapPayload;
+      const secondPageBootstrap = JSON.parse((await secondPage.locator('#rlv-bootstrap').textContent())!) as BootstrapPayload;
 
-      expect(firstUrl.searchParams.get('sessionId')).toBe(bootstrap.sessionId);
+      expect(firstPageBootstrap.sessionId).toBe(bootstrap.sessionId);
+      expect(secondPageBootstrap.sessionId).toBe(bootstrap.sessionId);
+      expect(
+        firstUrl.searchParams.get('sessionId'),
+        JSON.stringify({ bootstrap, firstPageBootstrap, secondPageBootstrap, firstSocketUrls, secondSocketUrls })
+      ).toBe(bootstrap.sessionId);
       expect(secondUrl.searchParams.get('sessionId')).toBe(bootstrap.sessionId);
       expect(firstUrl.searchParams.get('clientId')).toBeTruthy();
       expect(secondUrl.searchParams.get('clientId')).toBeTruthy();
