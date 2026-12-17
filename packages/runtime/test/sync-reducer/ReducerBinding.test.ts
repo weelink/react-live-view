@@ -1,6 +1,44 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ReducerBinding } from '../../src/sync-reducer/ReducerBinding.js';
+import { ReducerBinding, ReducerDispatchQueue } from '../../src/sync-reducer/ReducerBinding.js';
 import { makeSyncBindingId } from '../../src/sync-state/SyncBindingId.js';
+
+describe('ReducerDispatchQueue', () => {
+  it('rejects work when capacity is reached and accepts work again after processing', async () => {
+    const queue = new ReducerDispatchQueue(2);
+    const first = vi.fn();
+    const second = vi.fn();
+    const overflow = vi.fn();
+
+    const firstPending = queue.enqueue(first);
+    const secondPending = queue.enqueue(second);
+    const rejected = queue.enqueue(overflow);
+
+    await expect(rejected).rejects.toThrow('queue is full (capacity: 2)');
+    expect(overflow).not.toHaveBeenCalled();
+
+    await Promise.all([firstPending, secondPending]);
+    await queue.enqueue(overflow);
+
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+    expect(overflow).toHaveBeenCalledOnce();
+  });
+
+  it('releases queue capacity when an operation fails', async () => {
+    const queue = new ReducerDispatchQueue(1);
+
+    await expect(queue.enqueue(() => {
+      throw new Error('operation failed');
+    })).rejects.toThrow('operation failed');
+
+    await expect(queue.enqueue(() => undefined)).resolves.toBeUndefined();
+  });
+
+  it('requires a positive integer capacity', () => {
+    expect(() => new ReducerDispatchQueue(0)).toThrow('positive integer');
+    expect(() => new ReducerDispatchQueue(1.5)).toThrow('positive integer');
+  });
+});
 
 describe('ReducerBinding', () => {
   it('starts with its initial state at revision zero', () => {
