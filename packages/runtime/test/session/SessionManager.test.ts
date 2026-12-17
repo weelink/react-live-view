@@ -1,5 +1,5 @@
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from 'effect';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Session } from '../../src/session/Session.js';
 import { SessionFactory } from '../../src/session/SessionFactory.js';
@@ -33,6 +33,67 @@ describe('SessionManager', () => {
     if (Option.isSome(result.first)) {
       expect(result.first.value.id).toBe(result.firstId);
     }
+  });
+
+  it('gives duplicated browser runtimes independent Sessions while preserving their user identity', async () => {
+    const createdUsers: (string | null)[] = [];
+    const render = vi.fn();
+
+    const factoryLayer = Layer.succeed(
+      SessionFactory,
+      SessionFactory.of({
+        make: (id, userId) =>
+          Effect.sync(() => {
+            createdUsers.push(userId);
+            return {
+              id,
+              renderer: { render },
+            } as unknown as Session;
+          }),
+      })
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        const documentId = yield* manager.create('visitor-123');
+
+        yield* manager.render(documentId);
+
+        const firstTabId = yield* manager.resolveClientSession(documentId, 'tab-one');
+        const duplicatedTabId = yield* manager.resolveClientSession(documentId, 'tab-two');
+        const duplicatedTabReconnectId = yield* manager.resolveClientSession(documentId, 'tab-two');
+
+        const firstTab = yield* manager.get(firstTabId);
+        const duplicatedTab = yield* manager.get(duplicatedTabId);
+
+        return {
+          documentId,
+          firstTabId,
+          duplicatedTabId,
+          duplicatedTabReconnectId,
+          firstTab,
+          duplicatedTab,
+        };
+      }).pipe(
+        Effect.provide(
+          SessionManager.layerWithFactory(factoryLayer, {
+            initialConnectionMs: 1_000,
+            disconnectedMs: 1_000,
+          })
+        )
+      )
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result.firstTabId).toBe(result.documentId);
+    expect(result.duplicatedTabId).not.toBe(result.firstTabId);
+    expect(result.duplicatedTabReconnectId).toBe(result.duplicatedTabId);
+    expect(Option.isSome(result.firstTab)).toBe(true);
+    expect(Option.isSome(result.duplicatedTab)).toBe(true);
+    expect(createdUsers).toEqual(['visitor-123', 'visitor-123']);
+    expect(render).toHaveBeenCalledTimes(2);
   });
 
   it('identifies only the latest connection token as current', async () => {
