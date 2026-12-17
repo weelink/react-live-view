@@ -1,8 +1,8 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useSyncState } from '@react-live-view/runtime/client';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { useEffect, useRef } from 'react';
 
 import type { ChatSubmission, ChatSubmissionResult } from './demoState.js';
 
