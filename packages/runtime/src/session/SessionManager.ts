@@ -70,7 +70,7 @@ export class SessionManager extends Context.Service<
      * @param documentId The bootstrap Session ID embedded in the document.
      * @param clientId A browser-runtime identifier retained across reconnects.
      */
-    readonly resolveClientSession: (documentId: SessionId, clientId: string) => Effect.Effect<SessionId, unknown>;
+    readonly resolveClientSession: (documentId: SessionId, clientId: string) => Effect.Effect<Option.Option<SessionId>, unknown>;
 
     /**
      * Looks up an active session by its identifier.
@@ -352,7 +352,7 @@ export class SessionManager extends Context.Service<
                 const bootstrap = (yield* Ref.get(sessions)).get(documentId);
 
                 if (bootstrap === undefined) {
-                  return yield* Effect.fail(new Error('The requested document Session has expired.'));
+                  return Option.none();
                 }
 
                 const candidate: ClientSessionGroup = {
@@ -376,7 +376,7 @@ export class SessionManager extends Context.Service<
               const existingId = group.clients.get(clientId);
 
               if (existingId !== undefined && (yield* Ref.get(sessions)).has(existingId)) {
-                return existingId;
+                return Option.some(existingId);
               }
 
               // A new browser runtime needs a separate React root, renderer and
@@ -415,7 +415,7 @@ export class SessionManager extends Context.Service<
                 yield* close(id);
               }
 
-              return resolvedId;
+              return Option.some(resolvedId);
             })
           );
 
