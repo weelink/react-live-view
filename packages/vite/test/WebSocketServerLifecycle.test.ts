@@ -30,9 +30,9 @@ const createFakeServer = (gracefullyClose: boolean) => {
       clients.delete(client as unknown as WebSocketClient);
       completeClose();
     }),
-  } as unknown as WebSocketClient;
+  };
 
-  clients.add(client);
+  clients.add(client as unknown as WebSocketClient);
 
   const server: FakeWebSocketServer = {
     clients,
