@@ -7,6 +7,8 @@ import type { Session } from '../session/Session.js';
 import type { SessionConnection, SessionConnectionLease } from '../session/SessionConnection.js';
 import type { SessionId } from '../session/SessionId.js';
 
+const MAX_PROTOCOL_MESSAGE_BYTES = 1_048_576;
+
 /**
  * An event received from the underlying transport.
  *
@@ -504,6 +506,19 @@ const makeSocketConnection = (
             yield* enqueue({ type: 'error', error: new Error('The Live View WebSocket received a binary message.') });
             const written = yield* Deferred.make<void, Socket.SocketError>();
             yield* Queue.offer(outbound, { frame: new Socket.CloseEvent(1003, 'Text messages only.'), written });
+            yield* Deferred.await(written);
+            return;
+          }
+          if (new TextEncoder().encode(frame).byteLength > MAX_PROTOCOL_MESSAGE_BYTES) {
+            yield* enqueue({
+              type: 'error',
+              error: new Error(`The Live View WebSocket message exceeds the ${MAX_PROTOCOL_MESSAGE_BYTES}-byte limit.`),
+            });
+            const written = yield* Deferred.make<void, Socket.SocketError>();
+            yield* Queue.offer(outbound, {
+              frame: new Socket.CloseEvent(1009, 'Message too large.'),
+              written,
+            });
             yield* Deferred.await(written);
             return;
           }
