@@ -438,7 +438,7 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
     onError: reportError,
   });
 
-  const webSocketServer = new WebSocketServer({ noServer: true });
+  const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
 
   let disposed = false;
   let disposePromise: Promise<void> | undefined;
