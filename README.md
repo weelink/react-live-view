@@ -165,6 +165,14 @@ This is separate from local state-management libraries such as Zustand or Jotai.
 
 See the [`@react-live-view/runtime` documentation](packages/runtime/README.md#synchronized-state) for details.
 
+## Synchronized reducers
+
+`useSyncReducer` provides reducer state with one of three ownership scopes: browser (one Session), user (all Sessions for a trusted authenticated user), or application (all Sessions created by one document handler). User-scoped state requires the document handler's `resolveUser` callback. See the [runtime reducer documentation](packages/runtime/README.md#synchronized-reducers) for the API and lifecycle details.
+
+## Demo application
+
+The runnable demo in `examples/demo` demonstrates all three reducer scopes: a per-tab workspace, a shared user timezone, and an application-wide chat transcript. The chat composer uses React Hook Form entirely inside a Client Component and submits validated messages through the Session to the application-scoped reducer. For simplicity, the demo maps every request to one fixed `demo-user` identity; real applications should resolve a stable user ID from their authentication system.
+
 ## Production
 
 The Vite integration provides separate production builds for the server and browser.
@@ -197,6 +205,7 @@ See the [production integration guide](packages/vite/README.md#production) for a
 - `"use client"` module boundary with browser-loaded Client Components.
 - Default and named Client Component exports.
 - Synchronized state bindings between server and browser runtimes through `useSyncState`.
+- Browser-, user-, and application-scoped synchronized reducers through `useSyncReducer`.
 - Browser integration tests using Chromium.
 - Protocol validation and serialization using Effect Schema.
 
