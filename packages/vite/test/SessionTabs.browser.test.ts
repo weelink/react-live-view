@@ -1,0 +1,182 @@
+import { type Browser, chromium } from 'playwright';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import reactLiveView from '../src/index.js';
+
+interface BootstrapPayload {
+  readonly sessionId: string;
+}
+
+let browser: Browser;
+let server: ViteDevServer;
+let baseUrl: string;
+
+const fixtureRoot = new URL('./fixtures/basic/', import.meta.url).pathname;
+
+const readBootstrap = (html: string): BootstrapPayload => {
+  const match = html.match(/<script id="rlv-bootstrap" type="application\/json">([\s\S]*?)<\/script>/);
+
+  if (match === null) {
+    throw new Error('The rendered document has no Live View bootstrap payload.');
+  }
+
+  return JSON.parse(match[1]!) as BootstrapPayload;
+};
+
+const waitForCounter = (page: import('playwright').Page, expected: number): Promise<void> =>
+  page.waitForFunction(
+    (count) => document.querySelector('button')?.textContent?.trim() === `Count: ${count}`,
+    expected
+  );
+
+describe('React Live View duplicated browser tabs in Chromium', () => {
+  beforeAll(async () => {
+    browser = await chromium.launch();
+
+    server = await createServer({
+      configFile: false,
+      root: fixtureRoot,
+      logLevel: 'silent',
+      plugins: [
+        reactLiveView({
+          entry: './App.tsx',
+        }),
+      ],
+      server: {
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: false,
+      },
+    });
+
+    await server.listen();
+
+    const address = server.httpServer?.address();
+
+    if (address === null || address === undefined || typeof address === 'string') {
+      throw new Error('The Vite test server did not expose a TCP address.');
+    }
+
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  }, 30_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await server?.close();
+  }, 30_000);
+
+  it('creates an independent Session for a duplicated document without disconnecting the original tab', async () => {
+    const context = await browser.newContext();
+    const firstPage = await context.newPage();
+    const secondPage = await context.newPage();
+    const firstSocketUrls: string[] = [];
+    const secondSocketUrls: string[] = [];
+    const firstPageErrors: Error[] = [];
+    const secondPageErrors: Error[] = [];
+    let firstSnapshotReceived = false;
+    let secondSnapshotReceived = false;
+    let firstSocketCloseCount = 0;
+
+    firstPage.on('pageerror', (error) => firstPageErrors.push(error));
+    secondPage.on('pageerror', (error) => secondPageErrors.push(error));
+
+    firstPage.on('websocket', (socket) => {
+      firstSocketUrls.push(socket.url());
+      socket.on('close', () => {
+        firstSocketCloseCount += 1;
+      });
+      socket.on('framereceived', (frame) => {
+        try {
+          const message = JSON.parse(String(frame.payload)) as { readonly type?: string };
+          if (message.type === 'host-tree-snapshot') {
+            firstSnapshotReceived = true;
+          }
+        } catch {
+          // Other protocol frames are irrelevant to this test.
+        }
+      });
+    });
+
+    secondPage.on('websocket', (socket) => {
+      secondSocketUrls.push(socket.url());
+      socket.on('framereceived', (frame) => {
+        try {
+          const message = JSON.parse(String(frame.payload)) as { readonly type?: string };
+          if (message.type === 'host-tree-snapshot') {
+            secondSnapshotReceived = true;
+          }
+        } catch {
+          // Other protocol frames are irrelevant to this test.
+        }
+      });
+    });
+
+    try {
+      const firstResponse = await firstPage.goto(baseUrl, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      expect(firstResponse?.status()).toBe(200);
+
+      // Keep the exact original HTML and bootstrap Session ID. Serving this
+      // same document in another Window emulates the browser's Duplicate Tab.
+      const duplicatedDocumentHtml = await firstResponse!.text();
+      const bootstrap = readBootstrap(duplicatedDocumentHtml);
+
+      await firstPage.getByRole('button').waitFor({ state: 'visible' });
+      await firstPage.waitForFunction(() => document.querySelector('button')?.textContent?.trim() === 'Count: 0');
+      await expect.poll(() => firstSnapshotReceived).toBe(true);
+
+      await firstPage.getByRole('button').click();
+      await waitForCounter(firstPage, 1);
+      await firstPage.getByRole('button').click();
+      await waitForCounter(firstPage, 2);
+
+      await secondPage.route(`${baseUrl}/`, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: duplicatedDocumentHtml,
+        })
+      );
+
+      const secondResponse = await secondPage.goto(baseUrl, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      expect(secondResponse?.status()).toBe(200);
+      await secondPage.getByRole('button').waitFor({ state: 'visible' });
+      await secondPage.waitForFunction(() => document.querySelector('button')?.textContent?.trim() === 'Count: 0');
+      await expect.poll(() => secondSnapshotReceived).toBe(true);
+
+      await expect.poll(() => firstSocketUrls.length).toBe(1);
+      await expect.poll(() => secondSocketUrls.length).toBe(1);
+
+      const firstUrl = new URL(firstSocketUrls[0]!);
+      const secondUrl = new URL(secondSocketUrls[0]!);
+
+      expect(firstUrl.searchParams.get('sessionId')).toBe(bootstrap.sessionId);
+      expect(secondUrl.searchParams.get('sessionId')).toBe(bootstrap.sessionId);
+      expect(firstUrl.searchParams.get('clientId')).toBeTruthy();
+      expect(secondUrl.searchParams.get('clientId')).toBeTruthy();
+      expect(firstUrl.searchParams.get('clientId')).not.toBe(secondUrl.searchParams.get('clientId'));
+
+      // The first tab remains connected and retains its state. The duplicated
+      // tab starts with its own server-side React root and independent state.
+      expect(firstSocketCloseCount).toBe(0);
+      await secondPage.getByRole('button').click();
+      await waitForCounter(secondPage, 1);
+      await waitForCounter(firstPage, 2);
+
+      await firstPage.getByRole('button').click();
+      await waitForCounter(firstPage, 3);
+      await waitForCounter(secondPage, 1);
+
+      expect(firstSocketCloseCount).toBe(0);
+      expect(firstPageErrors).toEqual([]);
+      expect(secondPageErrors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+});
