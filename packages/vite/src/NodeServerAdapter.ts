@@ -90,6 +90,12 @@ export interface NodeServerAdapterOptions {
    */
   readonly assetPrefix?: string;
 
+  /**
+   * Resolves the trusted authenticated user identity for each document
+   * request. Return null for an unauthenticated Session.
+   */
+  readonly resolveUser?: (request: Request) => Promise<string | null> | string | null;
+
   /** Receives application, HTTP, WebSocket, and cleanup errors. */
   readonly onError?: (error: unknown) => void;
 }
@@ -436,6 +442,7 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
 
   const handler: DocumentHandler = createDocumentHandler({
     App,
+    resolveUser: options.resolveUser,
     onError: reportError,
   });
 
