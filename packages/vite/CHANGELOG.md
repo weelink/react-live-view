@@ -1,5 +1,12 @@
 # @react-live-view/vite
 
+## 0.0.9
+
+### Patch Changes
+
+- 24364e3: Expose the trusted user resolver through the Vite plugin and production Node adapter.
+- @react-live-view/runtime@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes
