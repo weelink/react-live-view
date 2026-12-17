@@ -583,6 +583,34 @@ describe('React Live View Vite plugin', () => {
     }
   }, 30_000);
 
+  it('awaits graceful WebSocket shutdown when the development server closes', async () => {
+    const documentResponse = await fetch(`${baseUrl}/`, {
+      headers: { accept: 'text/html' },
+    });
+    const bootstrap = readBootstrap(await documentResponse.text());
+    const socket = new WebSocket(
+      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`
+    );
+
+    try {
+      const snapshotPromise = waitForMessage(socket);
+      await waitForOpen(socket);
+      expect(JSON.parse(await snapshotPromise)).toMatchObject({ type: 'host-tree-snapshot' });
+
+      const closed = new Promise<number>((resolveClose, reject) => {
+        socket.once('close', (code) => resolveClose(code));
+        socket.once('error', reject);
+      });
+
+      await server.close();
+
+      expect(socket.readyState).toBe(WebSocket.CLOSED);
+      await expect(closed).resolves.toBe(1001);
+    } finally {
+      socket.terminate();
+    }
+  }, 30_000);
+
   it('falls back to a full reload when the application has no React Refresh instrumentation', async () => {
     const fallbackAppPath = fileURLToPath(new URL('./fixtures/basic/AppWithoutRefresh.ts', import.meta.url));
     const originalSource = await readFile(fallbackAppPath, 'utf8');
