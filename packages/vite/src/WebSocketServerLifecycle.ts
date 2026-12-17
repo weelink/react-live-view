@@ -1,4 +1,4 @@
-import { WebSocket, type WebSocket as WebSocketClient, WebSocketServer } from 'ws';
+import { WebSocket, type WebSocket as WebSocketClient, type WebSocketServer } from 'ws';
 
 const DEFAULT_GRACEFUL_CLOSE_TIMEOUT_MS = 1_000;
 const DEFAULT_FORCED_CLOSE_TIMEOUT_MS = 1_000;
