@@ -1,6 +1,6 @@
 import { Context, Effect, Exit, Option, Ref, Scope } from 'effect';
 import type { Reducer, ReducerBinding, ReducerBindingLifecycle } from './ReducerBinding.js';
-import { ReducerBinding as ReducerBindingClass } from './ReducerBinding.js';
+import { ReducerBinding as ReducerBindingClass, ReducerDispatchQueue } from './ReducerBinding.js';
 import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 
 /** Effect service for reducer bindings owned by one execution context. */
@@ -15,7 +15,8 @@ export interface ReducerBindingRegistryService {
   readonly getOrCreate: <State, Action>(
     id: SyncBindingId,
     reducer: Reducer<State, Action>,
-    initialState: State
+    initialState: State,
+    executionContextId?: string
   ) => Effect.Effect<ReducerBinding<State, Action>>;
 
   /** Deactivates a binding and releases its resources. */
@@ -52,15 +53,24 @@ export class ReducerBindingRegistry extends Context.Service<
   static readonly make: Effect.Effect<ReducerBindingRegistryService, never, Scope.Scope> = Effect.gen(function* () {
     const contextScope = yield* Scope.Scope;
     const bindings = yield* Ref.make(new Map<SyncBindingId, RegisteredBinding>());
+    const dispatchQueues = new Map<string, ReducerDispatchQueue>();
 
     const getOrCreate = <State, Action>(
       id: SyncBindingId,
       reducer: Reducer<State, Action>,
-      initialState: State
+      initialState: State,
+      executionContextId = ''
     ): Effect.Effect<ReducerBinding<State, Action>> =>
       Effect.gen(function* () {
         const bindingScope = yield* Scope.fork(contextScope);
-        const candidate = new ReducerBindingClass(id, reducer, initialState);
+        let dispatchQueue = dispatchQueues.get(executionContextId);
+
+        if (dispatchQueue === undefined) {
+          dispatchQueue = new ReducerDispatchQueue();
+          dispatchQueues.set(executionContextId, dispatchQueue);
+        }
+
+        const candidate = new ReducerBindingClass(id, reducer, initialState, undefined, dispatchQueue);
 
         const result = yield* Ref.modify<
           Map<SyncBindingId, RegisteredBinding>,

@@ -4,26 +4,21 @@ import { useCallback, useContext, useId, useState, useSyncExternalStore } from '
 import { makeSyncBindingId } from '../sync-state/SyncBindingId.js';
 import { SyncReducerRuntimeContext } from './SyncReducerRuntimeContext.js';
 import type { Reducer } from './ReducerBinding.js';
-import type { SyncReducerDispatch } from './SyncReducerTypes.js';
+import type { SyncReducerDispatch, SyncReducerOptions, UseSyncReducer } from './SyncReducerTypes.js';
 
 /**
- * Creates reducer state scoped to the current browser Session.
+ * Creates reducer state in the selected execution context.
  *
- * The React-generated ID is used only inside this Session's registry. It is
- * not used to associate reducer state across independent Sessions.
- *
- * @param reducer A pure synchronous reducer.
- * @param initialState The initial state used on first registration.
- * @param range The synchronization range. Only 'browser' is implemented here.
- * @returns The current state and an asynchronous dispatch function.
+ * Browser bindings use an automatically generated identity local to the
+ * current Session. User bindings require a stable explicit ID and are
+ * namespaced by the authenticated user identity.
  */
-export const useSyncReducer = <State, Action>(
+export const useSyncReducer: UseSyncReducer = <State, Action>(
   reducer: Reducer<State, Action>,
   initialState: State,
-  range: 'browser'
+  range: 'browser' | 'user' | 'application',
+  options?: SyncReducerOptions
 ): [state: State, dispatch: SyncReducerDispatch<Action>] => {
-  void range;
-
   const runtime = useContext(SyncReducerRuntimeContext);
 
   if (runtime === undefined) {
@@ -31,8 +26,36 @@ export const useSyncReducer = <State, Action>(
   }
 
   const reactId = useId();
+  let registry = runtime.registry;
+  let bindingId: string;
+  let executionContextId: string | undefined;
+
+  if (range === 'browser') {
+    bindingId = reactId;
+  } else if (range === 'user') {
+    if (runtime.userId === undefined || runtime.userId === null) {
+      throw new Error("The 'user' range of useSyncReducer requires an authenticated user.");
+    }
+
+    if (runtime.userRegistry === undefined) {
+      throw new Error("The 'user' range of useSyncReducer requires a user reducer registry.");
+    }
+
+    if (options === undefined || options.id.length === 0) {
+      throw new Error("The 'user' range of useSyncReducer requires a non-empty options.id.");
+    }
+
+    registry = runtime.userRegistry;
+    executionContextId = runtime.userId;
+    bindingId = JSON.stringify([runtime.userId, options.id]);
+  } else {
+    throw new Error("The 'application' range of useSyncReducer is not implemented yet.");
+  }
+
   const [binding] = useState(() =>
-    Effect.runSync(runtime.registry.getOrCreate(makeSyncBindingId(reactId), reducer, initialState))
+    Effect.runSync(
+      registry.getOrCreate(makeSyncBindingId(bindingId), reducer, initialState, executionContextId)
+    )
   );
 
   const snapshot = useSyncExternalStore(binding.subscribe, binding.getSnapshot, binding.getSnapshot);

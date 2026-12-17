@@ -51,6 +51,12 @@ export interface ReactRendererOptions {
   /** The Session-owned registry for browser-scoped reducer bindings. */
   readonly reducerBindingRegistry?: ReducerBindingRegistryService;
 
+  /** The application-owned registry for user-scoped reducer bindings. */
+  readonly userReducerBindingRegistry?: ReducerBindingRegistryService;
+
+  /** The trusted authenticated user identity associated with this Session. */
+  readonly userId?: string | null;
+
   /** Receives synchronized state changes after a successful React commit. */
   readonly onSyncStateCommit?: (commit: SyncBindingCommit<unknown>) => void;
 
@@ -169,7 +175,11 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
   const reducerBindingRuntime =
     options.reducerBindingRegistry === undefined
       ? undefined
-      : { registry: options.reducerBindingRegistry };
+      : {
+          registry: options.reducerBindingRegistry,
+          userRegistry: options.userReducerBindingRegistry,
+          userId: options.userId,
+        };
 
   const render = (element: ReactNode): void => {
     let renderedElement = element;

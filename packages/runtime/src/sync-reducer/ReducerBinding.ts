@@ -10,6 +10,30 @@ export interface ReducerBindingSnapshot<State> {
 }
 
 /** The lifecycle contract retained by a reducer binding registry. */
+/**
+ * Serializes reducer actions within one execution context.
+ *
+ * A browser Session or authenticated user receives one queue, so actions
+ * targeting different reducer bindings in that context still have a
+ * deterministic execution order.
+ */
+export class ReducerDispatchQueue {
+  private pending: Promise<void> = Promise.resolve();
+
+  /** Enqueues an operation after all earlier operations in this context. */
+  readonly enqueue = (operation: () => void): Promise<void> => {
+    const result = this.pending.then(operation);
+
+    this.pending = result.then(
+      () => undefined,
+      () => undefined
+    );
+
+    return result;
+  };
+}
+
+/** Lifecycle contract retained by a reducer binding registry. */
 export interface ReducerBindingLifecycle {
   readonly id: SyncBindingId;
   readonly getSnapshot: () => ReducerBindingSnapshot<unknown>;
@@ -31,14 +55,14 @@ export class ReducerBinding<State, Action> implements ReducerBindingLifecycle {
 
   private snapshot: ReducerBindingSnapshot<State>;
   private readonly listeners = new Set<() => void>();
-  private pending: Promise<void> = Promise.resolve();
   private disposed = false;
 
   constructor(
     id: SyncBindingId,
     private readonly reducer: Reducer<State, Action>,
     initialState: State,
-    private readonly onSubscriberError: (error: unknown) => void = () => undefined
+    private readonly onSubscriberError: (error: unknown) => void = () => undefined,
+    private readonly dispatchQueue: ReducerDispatchQueue = new ReducerDispatchQueue()
   ) {
     this.id = id;
     this.snapshot = {
@@ -70,7 +94,7 @@ export class ReducerBinding<State, Action> implements ReducerBindingLifecycle {
    * snapshot has been committed, and subscribers have been notified.
    */
   readonly dispatch = (action: Action): Promise<void> => {
-    const operation = this.pending.then(() => {
+    return this.dispatchQueue.enqueue(() => {
       if (this.disposed) {
         throw new Error(`Reducer binding "${this.id}" has been disposed.`);
       }
@@ -85,15 +109,6 @@ export class ReducerBinding<State, Action> implements ReducerBindingLifecycle {
 
       this.notifySubscribers();
     });
-
-    // Keep the queue usable after a failed action while preserving the
-    // individual dispatch Promise's rejection.
-    this.pending = operation.then(
-      () => undefined,
-      () => undefined
-    );
-
-    return operation;
   };
 
   /** Indicates whether this binding has been disposed. */
