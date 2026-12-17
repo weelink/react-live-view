@@ -67,7 +67,8 @@ export class SessionFactory extends Context.Service<
     readonly make: (
       id: SessionId,
       userId: string | null,
-      userReducerBindings: ReducerBindingRegistryService
+      userReducerBindings: ReducerBindingRegistryService,
+      applicationReducerBindings: ReducerBindingRegistryService
     ) => Effect.Effect<Session, unknown, Scope.Scope>;
   }
 >()('@react-live-view/runtime/SessionFactory') {
@@ -83,7 +84,7 @@ export class SessionFactory extends Context.Service<
     Layer.succeed(
       SessionFactory,
       SessionFactory.of({
-        make: (id, userId, userReducerBindings) =>
+        make: (id, userId, userReducerBindings, applicationReducerBindings) =>
           Effect.gen(function* () {
             const scope = yield* Scope.Scope;
             const syncBindings = yield* SyncBindingRegistry.make;
@@ -274,6 +275,7 @@ export class SessionFactory extends Context.Service<
                   syncBindingRegistry: syncBindings,
                   reducerBindingRegistry: reducerBindings,
                   userReducerBindingRegistry: userReducerBindings,
+                  applicationReducerBindingRegistry: applicationReducerBindings,
                   userId,
                   onCommit: publishCommit,
                   onSyncBindingRegister,
