@@ -541,7 +541,7 @@ describe('SessionConnectionHandler', () => {
           });
         }
 
-        return Reflect.get(target, property, receiver);
+        return Reflect.get(target, property, target);
       },
     }) as typeof firstTransport.socket;
 
