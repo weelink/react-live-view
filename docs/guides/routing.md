@@ -164,7 +164,7 @@ export default function AppRouter() {
 }
 ```
 
-Create the router once per browser document, not during component rendering. TanStack Router's loaders and route components in this setup execute in the browser. Use API endpoints for server data.
+Create the router once per browser document, not during component rendering. TanStack Router's loaders and route components in this setup execute in the browser. Use API endpoints for server data. This example uses code-based routing to avoid adding another Vite plugin to the integration; TanStack generally recommends file-based routing for larger applications.
 
 Use TanStack Router itself rather than TanStack Start for this integration. Start provides its own server rendering, streaming and deployment model. TanStack's [SSR guide](https://tanstack.com/router/latest/docs/guide/ssr) describes a different request lifecycle: a fresh router is created for each server request and the router's loader data is dehydrated and hydrated as part of its SSR pipeline. React Live View currently does not implement that pipeline.
 
