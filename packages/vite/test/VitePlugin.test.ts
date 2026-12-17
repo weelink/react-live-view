@@ -259,7 +259,7 @@ describe('React Live View Vite plugin', () => {
 
     expect(document.documentElement.lang).toBe('en');
     expect(document.title).toBe('React Live View integration test');
-    expect(document.querySelector('p')?.textContent).toBe('User: anonymous');
+    expect(document.querySelector('p')?.textContent).toBe('User: vite-test-user');
     expect(document.querySelector('button')?.textContent).toBe('Count: 0');
 
     const bootstrapElement = document.getElementById('rlv-bootstrap');
