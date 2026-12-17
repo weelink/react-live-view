@@ -94,7 +94,7 @@ describe('React Live View demo in Chromium', () => {
 
       await sendButton.click();
       await firstTab.getByText('Write a message before sending.').waitFor({ state: 'visible' });
-      expect(await firstTab.evaluate(() => (document.activeElement as HTMLElement | null)?.id)).toBe('chat-body');
+      await firstTab.waitForFunction(() => (document.activeElement as HTMLElement | null)?.id === 'chat-body');
 
       await messageInput.fill('x');
       await sendButton.click();
