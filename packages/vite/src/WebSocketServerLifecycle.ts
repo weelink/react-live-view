@@ -16,14 +16,14 @@ export interface WebSocketServerShutdownOptions {
   readonly onError?: (error: unknown) => void;
 }
 
-const waitForClose = async (closed: Promise<void>, timeoutMs: number): Promise<boolean> => {
+const waitForClose = async (closed: Promise<boolean>, timeoutMs: number): Promise<boolean | undefined> => {
   let timeout: ReturnType<typeof setTimeout> | undefined;
 
   try {
     return await Promise.race([
-      closed.then(() => true),
-      new Promise<boolean>((resolve) => {
-        timeout = setTimeout(() => resolve(false), timeoutMs);
+      closed,
+      new Promise<undefined>((resolve) => {
+        timeout = setTimeout(() => resolve(undefined), timeoutMs);
       }),
     ]);
   } finally {
@@ -69,19 +69,21 @@ export const closeWebSocketServer = async (
     throw new RangeError('The forced WebSocket shutdown timeout must be a finite non-negative number.');
   }
 
-  const closed = new Promise<void>((resolve) => {
+  const closed = new Promise<boolean>((resolve) => {
     try {
       // Calling close first prevents the server from accepting additional
       // upgrades while the existing clients perform their close handshakes.
       server.close((error) => {
         if (error !== undefined) {
           onError(error);
+          resolve(false);
+        } else {
+          resolve(true);
         }
-        resolve();
       });
     } catch (error) {
       onError(error);
-      resolve();
+      resolve(false);
     }
   });
 
@@ -100,7 +102,7 @@ export const closeWebSocketServer = async (
     }
   }
 
-  if (await waitForClose(closed, gracefulTimeoutMs)) {
+  if ((await waitForClose(closed, gracefulTimeoutMs)) === true) {
     return;
   }
 
@@ -108,7 +110,7 @@ export const closeWebSocketServer = async (
     terminate(client, onError);
   }
 
-  if (!(await waitForClose(closed, forcedTimeoutMs))) {
+  if ((await waitForClose(closed, forcedTimeoutMs)) !== true) {
     onError(
       new Error(
         `The WebSocket server did not close within ${forcedTimeoutMs}ms after its remaining clients were terminated.`
