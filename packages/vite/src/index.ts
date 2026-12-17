@@ -237,9 +237,16 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     }
 
     const sessionId = url.searchParams.get('sessionId');
+    const clientId = url.searchParams.get('clientId');
 
     if (sessionId === null || sessionId.length === 0) {
       serverWarn('Rejected WebSocket connection without a Session ID.');
+      rejectUpgrade(socket, 400, 'Bad Request');
+      return;
+    }
+
+    if (clientId === null || clientId.length === 0 || clientId.length > 128) {
+      serverWarn('Rejected WebSocket connection without a browser client ID.');
       rejectUpgrade(socket, 400, 'Bad Request');
       return;
     }
@@ -258,17 +265,17 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       webSocket.pause();
       socketServer.emit('connection', webSocket, request);
 
-      serverInfo('WebSocket connection accepted.', { sessionId });
+      serverInfo('WebSocket connection accepted.', { sessionId, clientId });
 
       const socket = createWebSocketSocket(webSocket);
 
       void handler
-        .connectSocket(sessionId, socket)
+        .connectSocket(sessionId, clientId, socket)
         .then(() => {
           // connectSocket resolves after the Session connection Fiber has
           // acquired the Effect reader, so it is now safe to resume ws input.
           webSocket.resume();
-          serverInfo('Session connected.', { sessionId });
+          serverInfo('Session connected.', { sessionId, clientId });
         })
         .catch((error: unknown) => {
           reportError(error);
