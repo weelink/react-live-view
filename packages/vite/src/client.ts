@@ -54,8 +54,6 @@ interface BootstrapPayload {
 const RETRY_DELAYS = [250, 500, 1_000, 2_000] as const;
 const MAX_PROTOCOL_MESSAGE_BYTES = 1_048_576;
 const MAX_BUFFERED_AMOUNT_BYTES = 1_048_576;
-const CLIENT_INSTANCE_ID_PROPERTY = '__reactLiveViewClientInstanceId';
-
 /**
  * Returns an identifier for this JavaScript browser runtime.
  *
@@ -66,7 +64,7 @@ const CLIENT_INSTANCE_ID_PROPERTY = '__reactLiveViewClientInstanceId';
 const getClientInstanceId = (): string => {
   const clientWindow = window as Window & { __reactLiveViewClientInstanceId?: string };
 
-  if (clientWindow[CLIENT_INSTANCE_ID_PROPERTY] === undefined) {
+  if (clientWindow.__reactLiveViewClientInstanceId === undefined) {
     clientWindow[CLIENT_INSTANCE_ID_PROPERTY] = window.crypto.randomUUID();
   }
 
