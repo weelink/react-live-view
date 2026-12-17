@@ -56,6 +56,15 @@ export interface SessionConnectionHandlerOptions<R = never> {
   readonly onConnect?: (sessionId: SessionId, token: object) => Effect.Effect<boolean, never, R>;
 
   /**
+   * Checks whether a connection attempt still owns the Session before it attaches.
+   *
+   * @param sessionId The identifier of the Session.
+   * @param token The identity token for this connection attempt.
+   * @returns Whether this attempt is still the current connection.
+   */
+  readonly isCurrentConnection?: (sessionId: SessionId, token: object) => Effect.Effect<boolean, never, R>;
+
+  /**
    * Marks the connection as disconnected if its token is still current.
    *
    * @param sessionId The identifier of the Session.
@@ -195,6 +204,20 @@ export const createSessionConnectionHandler = <R>(
                   }
                 })
               );
+
+              // A newer connection attempt may have superseded this one while
+              // the Socket reader and writer were being acquired.
+              const isCurrentConnection =
+                options.isCurrentConnection === undefined
+                  ? true
+                  : yield* options.isCurrentConnection(sessionId, connectionToken);
+
+              if (!isCurrentConnection) {
+                yield* adapter.close().pipe(
+                  Effect.catch((error) => Effect.sync(() => reportError(error)))
+                );
+                return;
+              }
 
               const attachedLease = yield* Effect.try({
                 try: () => session.attachConnection(connection),

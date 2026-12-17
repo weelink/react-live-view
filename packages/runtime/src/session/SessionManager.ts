@@ -102,6 +102,14 @@ export class SessionManager extends Context.Service<
     readonly disconnect: (id: SessionId, token: object) => Effect.Effect<void>;
 
     /**
+     * Checks whether a connection attempt still owns the Session.
+     *
+     * @param id The identifier of the Session.
+     * @param token The identity token for the connection attempt.
+     */
+    readonly isCurrentConnection: (id: SessionId, token: object) => Effect.Effect<boolean>;
+
+    /**
      * Closes an active session and releases all resources owned by it.
      *
      * This operation is idempotent. Closing an unknown or already
@@ -352,6 +360,9 @@ export class SessionManager extends Context.Service<
             })
           );
 
+        const isCurrentConnection = (id: SessionId, token: object) =>
+          Effect.map(Ref.get(sessions), (current) => current.get(id)?.connectionToken === token);
+
         const disconnect = (id: SessionId, token: object) =>
           Effect.uninterruptible(
             Effect.gen(function* () {
@@ -384,7 +395,17 @@ export class SessionManager extends Context.Service<
             })
           );
 
-        return SessionManager.of({ create, get, render, updateApp, connect, disconnect, close, dispatchReducer });
+        return SessionManager.of({
+          create,
+          get,
+          render,
+          updateApp,
+          connect,
+          disconnect,
+          isCurrentConnection,
+          close,
+          dispatchReducer,
+        });
       })
     ).pipe(Layer.provide(factoryLayer));
 

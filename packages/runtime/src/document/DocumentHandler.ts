@@ -165,6 +165,12 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
         return yield* manager.connect(id, token);
       }),
 
+    isCurrentConnection: (id, token) =>
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        return yield* manager.isCurrentConnection(id, token);
+      }),
+
     onDisconnect: (id, token) =>
       Effect.gen(function* () {
         const manager = yield* SessionManager;

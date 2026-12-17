@@ -35,6 +35,32 @@ describe('SessionManager', () => {
     }
   });
 
+  it('identifies only the latest connection token as current', async () => {
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        const id = yield* manager.create();
+        const firstToken = {};
+        const secondToken = {};
+
+        expect(yield* manager.connect(id, firstToken)).toBe(true);
+        expect(yield* manager.isCurrentConnection(id, firstToken)).toBe(true);
+
+        expect(yield* manager.connect(id, secondToken)).toBe(true);
+        expect(yield* manager.isCurrentConnection(id, firstToken)).toBe(false);
+        expect(yield* manager.isCurrentConnection(id, secondToken)).toBe(true);
+
+        yield* manager.disconnect(id, firstToken);
+        expect(yield* manager.isCurrentConnection(id, secondToken)).toBe(true);
+
+        yield* manager.disconnect(id, secondToken);
+        expect(yield* manager.isCurrentConnection(id, secondToken)).toBe(false);
+      }).pipe(Effect.provide(SessionManager.layer))
+    );
+
+    await Effect.runPromise(program);
+  });
+
   it('closes sessions independently', async () => {
     const program = Effect.scoped(
       Effect.gen(function* () {
