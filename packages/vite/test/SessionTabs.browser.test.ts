@@ -1,4 +1,5 @@
-import { type Browser, chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+import { type Browser, chromium, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import reactLiveView from '../src/index.js';
@@ -11,7 +12,7 @@ let browser: Browser;
 let server: ViteDevServer;
 let baseUrl: string;
 
-const fixtureRoot = new URL('./fixtures/basic/', import.meta.url).pathname;
+const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
 
 const readBootstrap = (html: string): BootstrapPayload => {
   const match = html.match(/<script id="rlv-bootstrap" type="application\/json">([\s\S]*?)<\/script>/);
@@ -23,7 +24,7 @@ const readBootstrap = (html: string): BootstrapPayload => {
   return JSON.parse(match[1]!) as BootstrapPayload;
 };
 
-const waitForCounter = (page: import('playwright').Page, expected: number): Promise<void> =>
+const waitForCounter = (page: Page, expected: number): Promise<void> =>
   page.waitForFunction(
     (count) => document.querySelector('button')?.textContent?.trim() === `Count: ${count}`,
     expected
