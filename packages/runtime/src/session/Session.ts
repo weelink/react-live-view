@@ -30,7 +30,6 @@ export interface Session {
 
   /** The registry managing synchronized state bindings owned by this Session. */
   readonly syncBindings: SyncBindingRegistryService;
-
   /**
    * The Effect scope that owns this Session's resources.
    *

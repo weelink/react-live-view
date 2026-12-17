@@ -179,18 +179,13 @@ import { useSyncReducer } from '@react-live-view/runtime';
 
 function SharedCounter() {
   const [count, dispatch] = useSyncReducer(
-    (state: number, action: { type: 'increment' }) =>
-      action.type === 'increment' ? state + 1 : state,
+    (state: number, action: { type: 'increment' }) => (action.type === 'increment' ? state + 1 : state),
     0,
     'application',
     { id: 'shared-counter' }
   );
 
-  return (
-    <button onClick={() => void dispatch({ type: 'increment' })}>
-      Count: {count}
-    </button>
-  );
+  return <button onClick={() => void dispatch({ type: 'increment' })}>Count: {count}</button>;
 }
 ```
 
@@ -291,3 +286,19 @@ The runtime is currently intended to be used with the development integration in
 ## License
 
 MIT
+
+### Server-side reducer dispatch
+
+Services and background jobs can dispatch through the same reducer owner and execution-context queue used by React components. The binding must already have been registered by a mounted `useSyncReducer` hook; this API does not create bindings or accept a reducer function.
+
+```ts
+await handler.dispatchReducer({ range: 'application', id: 'shared-counter', action: { type: 'increment' } });
+await handler.dispatchReducer({
+  range: 'user',
+  userId: authenticatedUser.id,
+  id: 'shopping-cart',
+  action: { type: 'add', productId: 'product-1' },
+});
+```
+
+The `id` must match the hook registration. This server-side API targets user- and application-scoped bindings; browser-scoped bindings remain local to their Session. Callers must authorize user-scoped dispatches before supplying `userId`. Dispatch rejects if the target binding is unavailable or if the reducer throws.

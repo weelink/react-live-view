@@ -40,3 +40,7 @@ export interface UseSyncReducer {
     options: SyncReducerOptions
   ): [state: State, dispatch: SyncReducerDispatch<Action>];
 }
+
+export type DispatchSyncReducerOptions<Action> =
+  | { readonly range: 'user'; readonly userId: string; readonly id: string; readonly action: Action }
+  | { readonly range: 'application'; readonly id: string; readonly action: Action };

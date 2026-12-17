@@ -5,6 +5,7 @@ import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { SessionFactory } from '../session/SessionFactory.js';
 import type { SessionId } from '../session/SessionId.js';
 import { SessionManager } from '../session/SessionManager.js';
+import type { DispatchSyncReducerOptions } from '../sync-reducer/SyncReducerTypes.js';
 import { createSessionConnectionHandler } from '../transport/SessionConnectionHandler.js';
 import { renderDocument } from './DocumentRenderer.js';
 
@@ -96,13 +97,12 @@ export interface DocumentHandler {
    */
   readonly updateApp: (App: ComponentType) => Promise<void>;
 
+  /** Dispatches an action to a reducer previously registered by useSyncReducer. */
+  readonly dispatchReducer: <Action>(options: DispatchSyncReducerOptions<Action>) => Promise<void>;
+
   /**
    * Disposes the handler and closes its application runtime.
-   *
-   * All Sessions still owned by the SessionManager are closed as part of
-   * application-scope cleanup.
-   *
-   * @returns A Promise that resolves when runtime cleanup has completed.
+   * All Sessions still owned by the SessionManager are closed as part of application-scope cleanup.
    */
   readonly dispose: () => Promise<void>;
 }
@@ -268,10 +268,19 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
       })
     );
 
+  const dispatchReducer = (options: DispatchSyncReducerOptions<unknown>): Promise<void> =>
+    runtime.runPromise(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        yield* manager.dispatchReducer(options);
+      })
+    );
+
   return {
     fetch,
     connectSocket,
     updateApp,
+    dispatchReducer,
     dispose: () => runtime.dispose(),
   };
 };

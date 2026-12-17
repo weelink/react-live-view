@@ -53,6 +53,32 @@ describe('ReducerBindingRegistry', () => {
     expect(second.getSnapshot().state).toBe(2);
   });
 
+  it('dispatches actions to an existing binding and rejects unknown IDs', async () => {
+    const id = makeSyncBindingId('counter');
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const registry = yield* ReducerBindingRegistry.make;
+          yield* registry.getOrCreate(id, (state: number, action: number) => state + action, 4);
+          yield* registry.dispatch(id, 3);
+          const binding = yield* registry.getBinding(id);
+          return Option.isSome(binding) ? binding.value.getSnapshot() : undefined;
+        })
+      )
+    );
+    expect(result).toEqual({ state: 7, revision: 1 });
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const registry = yield* ReducerBindingRegistry.make;
+            yield* registry.dispatch(id, 1);
+          })
+        )
+      )
+    ).rejects.toThrow('Reducer binding is not registered');
+  });
+
   it('deactivates a binding and releases its scope', async () => {
     const id = makeSyncBindingId('counter');
 
@@ -81,16 +107,8 @@ describe('ReducerBindingRegistry', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const registry = yield* ReducerBindingRegistry.make;
-          const first = yield* registry.getOrCreate(
-            makeSyncBindingId('first'),
-            (state: number) => state + 1,
-            1
-          );
-          const second = yield* registry.getOrCreate(
-            makeSyncBindingId('second'),
-            (state: number) => state + 1,
-            2
-          );
+          const first = yield* registry.getOrCreate(makeSyncBindingId('first'), (state: number) => state + 1, 1);
+          const second = yield* registry.getOrCreate(makeSyncBindingId('second'), (state: number) => state + 1, 2);
 
           return [first, second] as const;
         })

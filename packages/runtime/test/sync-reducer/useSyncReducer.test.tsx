@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { Component, act, createElement, type ReactNode } from 'react';
+import { act, Component, createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { createReactRenderer } from '../../src/renderer/ReactRenderer.js';
@@ -31,12 +31,9 @@ const PairProbe = () => {
 };
 
 const UserCounterProbe = ({ index, initialState }: { readonly index: number; readonly initialState: number }) => {
-  const [count, dispatch] = useSyncReducer(
-    (state: number, _action: 'increment') => state + 1,
-    initialState,
-    'user',
-    { id: 'shared-counter' }
-  );
+  const [count, dispatch] = useSyncReducer((state: number, _action: 'increment') => state + 1, initialState, 'user', {
+    id: 'shared-counter',
+  });
 
   userCounts[index] = count;
   userDispatches[index] = dispatch;
@@ -47,7 +44,13 @@ const UserCounterProbe = ({ index, initialState }: { readonly index: number; rea
 const applicationCounts: number[] = [];
 const applicationDispatches: Array<((action: 'increment') => Promise<void>) | undefined> = [];
 
-const ApplicationCounterProbe = ({ index, initialState }: { readonly index: number; readonly initialState: number }) => {
+const ApplicationCounterProbe = ({
+  index,
+  initialState,
+}: {
+  readonly index: number;
+  readonly initialState: number;
+}) => {
   const [count, dispatch] = useSyncReducer(
     (state: number, _action: 'increment') => state + 1,
     initialState,
@@ -70,10 +73,7 @@ const CounterProbe = () => {
   return createElement('span', null, String(count));
 };
 
-class ErrorBoundary extends Component<
-  { readonly children: ReactNode },
-  { readonly hasError: boolean }
-> {
+class ErrorBoundary extends Component<{ readonly children: ReactNode }, { readonly hasError: boolean }> {
   override state = { hasError: false };
 
   static getDerivedStateFromError(): { hasError: boolean } {

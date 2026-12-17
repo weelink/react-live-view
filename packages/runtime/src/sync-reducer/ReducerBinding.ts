@@ -9,7 +9,6 @@ export interface ReducerBindingSnapshot<State> {
   readonly revision: number;
 }
 
-/** The lifecycle contract retained by a reducer binding registry. */
 /**
  * Serializes reducer actions within one execution context.
  *
@@ -37,6 +36,8 @@ export class ReducerDispatchQueue {
 export interface ReducerBindingLifecycle {
   readonly id: SyncBindingId;
   readonly getSnapshot: () => ReducerBindingSnapshot<unknown>;
+  readonly dispatch: (action: unknown) => Promise<void>;
+
   dispose(): void;
 }
 
@@ -50,7 +51,7 @@ export interface ReducerBindingLifecycle {
  * @typeParam Action The reducer action.
  * @internal
  */
-export class ReducerBinding<State, Action> implements ReducerBindingLifecycle {
+export class ReducerBinding<State, Action> {
   readonly id: SyncBindingId;
 
   private snapshot: ReducerBindingSnapshot<State>;

@@ -2,8 +2,8 @@ import { Effect } from 'effect';
 import { useCallback, useContext, useId, useState, useSyncExternalStore } from 'react';
 
 import { makeSyncBindingId } from '../sync-state/SyncBindingId.js';
-import { SyncReducerRuntimeContext } from './SyncReducerRuntimeContext.js';
 import type { Reducer } from './ReducerBinding.js';
+import { SyncReducerRuntimeContext } from './SyncReducerRuntimeContext.js';
 import type { SyncReducerDispatch, SyncReducerOptions, UseSyncReducer } from './SyncReducerTypes.js';
 
 /**
@@ -63,9 +63,7 @@ export const useSyncReducer: UseSyncReducer = <State, Action>(
   }
 
   const [binding] = useState(() =>
-    Effect.runSync(
-      registry.getOrCreate(makeSyncBindingId(bindingId), reducer, initialState, executionContextId)
-    )
+    Effect.runSync(registry.getOrCreate(makeSyncBindingId(bindingId), reducer, initialState, executionContextId))
   );
 
   const snapshot = useSyncExternalStore(binding.subscribe, binding.getSnapshot, binding.getSnapshot);

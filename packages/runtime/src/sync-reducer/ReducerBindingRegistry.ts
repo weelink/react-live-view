@@ -1,7 +1,7 @@
 import { Context, Effect, Exit, Option, Ref, Scope } from 'effect';
+import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 import type { Reducer, ReducerBinding, ReducerBindingLifecycle } from './ReducerBinding.js';
 import { ReducerBinding as ReducerBindingClass, ReducerDispatchQueue } from './ReducerBinding.js';
-import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 
 /** Effect service for reducer bindings owned by one execution context. */
 export interface ReducerBindingRegistryService {
@@ -19,6 +19,8 @@ export interface ReducerBindingRegistryService {
     executionContextId?: string
   ) => Effect.Effect<ReducerBinding<State, Action>>;
 
+  readonly dispatch: (id: SyncBindingId, action: unknown) => Effect.Effect<void, unknown>;
+
   /** Deactivates a binding and releases its resources. */
   readonly deactivate: (id: SyncBindingId) => Effect.Effect<void>;
 
@@ -31,6 +33,8 @@ export interface ReducerBindingRegistryService {
 
 interface RegisteredBinding {
   readonly binding: ReducerBindingLifecycle;
+  /** The typed instance is restored only at the generic registry boundary. */
+  readonly value: unknown;
   readonly scope: Scope.Closeable;
 }
 
@@ -45,10 +49,9 @@ interface RegisteredBinding {
  *
  * @internal
  */
-export class ReducerBindingRegistry extends Context.Service<
-  ReducerBindingRegistry,
-  ReducerBindingRegistryService
->()('@react-live-view/runtime/ReducerBindingRegistry') {
+export class ReducerBindingRegistry extends Context.Service<ReducerBindingRegistry, ReducerBindingRegistryService>()(
+  '@react-live-view/runtime/ReducerBindingRegistry'
+) {
   /** Creates a registry associated with the current execution-context scope. */
   static readonly make: Effect.Effect<ReducerBindingRegistryService, never, Scope.Scope> = Effect.gen(function* () {
     const contextScope = yield* Scope.Scope;
@@ -71,27 +74,35 @@ export class ReducerBindingRegistry extends Context.Service<
         }
 
         const candidate = new ReducerBindingClass(id, reducer, initialState, undefined, dispatchQueue);
+        const lifecycle: ReducerBindingLifecycle = {
+          id,
+          getSnapshot: () => candidate.getSnapshot(),
+          dispatch: (action) => candidate.dispatch(action as Action),
+          dispose: () => candidate.dispose(),
+        };
 
         const result = yield* Ref.modify<
           Map<SyncBindingId, RegisteredBinding>,
           {
             readonly binding: ReducerBindingLifecycle;
+            readonly value: unknown;
             readonly registered: boolean;
           }
         >(bindings, (current) => {
           const existing = current.get(id);
 
           if (existing !== undefined) {
-            return [{ binding: existing.binding, registered: false }, current] as const;
+            return [{ binding: existing.binding, value: existing.value, registered: false }, current] as const;
           }
 
           const next = new Map(current);
           next.set(id, {
-            binding: candidate,
+            binding: lifecycle,
+            value: candidate,
             scope: bindingScope,
           });
 
-          return [{ binding: candidate, registered: true }, next] as const;
+          return [{ binding: lifecycle, value: candidate, registered: true }, next] as const;
         });
 
         if (result.registered) {
@@ -103,7 +114,7 @@ export class ReducerBindingRegistry extends Context.Service<
           yield* Scope.close(bindingScope, Exit.void);
         }
 
-        return result.binding as unknown as ReducerBinding<State, Action>;
+        return result.value as ReducerBinding<State, Action>;
       });
 
     const deactivate: ReducerBindingRegistryService['deactivate'] = (id) =>
@@ -133,11 +144,24 @@ export class ReducerBindingRegistry extends Context.Service<
         return registered === undefined ? Option.none() : Option.some(registered.binding);
       });
 
+    const dispatch: ReducerBindingRegistryService['dispatch'] = (id, action) =>
+      Effect.flatMap(getBinding(id), (binding) =>
+        Option.match(binding, {
+          onNone: () => Effect.fail(new Error(`Reducer binding is not registered: ${id}`)),
+          onSome: (registered) =>
+            Effect.tryPromise({
+              try: () => registered.dispatch(action),
+              catch: (error) => error,
+            }),
+        })
+      );
+
     const getBindings: ReducerBindingRegistryService['getBindings'] = () =>
       Effect.map(Ref.get(bindings), (current) => Array.from(current.values(), (registered) => registered.binding));
 
     return ReducerBindingRegistry.of({
       getOrCreate,
+      dispatch,
       deactivate,
       getBinding,
       getBindings,

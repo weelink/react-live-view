@@ -22,13 +22,7 @@ const createIdentityTree = (ids: string[]) =>
     createElement(IdentityProbe, { ids, index: 1 })
   );
 
-const KeyedIdentityProbe = ({
-  ids,
-  name,
-}: {
-  readonly ids: Record<string, string>;
-  readonly name: string;
-}) => {
+const KeyedIdentityProbe = ({ ids, name }: { readonly ids: Record<string, string>; readonly name: string }) => {
   const id = useId();
   ids[name] = id;
 
@@ -36,11 +30,7 @@ const KeyedIdentityProbe = ({
 };
 
 const createKeyedIdentityTree = (ids: Record<string, string>, names: readonly string[]) =>
-  createElement(
-    'main',
-    null,
-    ...names.map((name) => createElement(KeyedIdentityProbe, { key: name, ids, name }))
-  );
+  createElement('main', null, ...names.map((name) => createElement(KeyedIdentityProbe, { key: name, ids, name })));
 
 let lifecycleBinding: SyncBinding<number> | undefined;
 const rerenderBindings: SyncBinding<number>[] = [];
@@ -115,9 +105,7 @@ describe('useSyncBinding', () => {
       existingRootRenderer.render(createKeyedIdentityTree(existingRootIds, ['target']));
       const originalTargetId = existingRootIds.target;
 
-      existingRootRenderer.render(
-        createKeyedIdentityTree(existingRootIds, ['leading', 'target'])
-      );
+      existingRootRenderer.render(createKeyedIdentityTree(existingRootIds, ['leading', 'target']));
       freshRootRenderer.render(createKeyedIdentityTree(freshRootIds, ['leading', 'target']));
 
       expect(existingRootIds.target).toBe(originalTargetId);
