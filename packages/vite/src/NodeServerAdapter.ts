@@ -8,6 +8,7 @@ import { createDocumentHandler, type DocumentHandler } from '@react-live-view/ru
 import type { ComponentType } from 'react';
 import { WebSocketServer } from 'ws';
 import { createWebSocketSocket } from './WebSocketTransport.js';
+import { closeWebSocketServer } from './WebSocketServerLifecycle.js';
 
 interface ManifestEntry {
   readonly file: string;
@@ -455,27 +456,9 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
 
     disposePromise = (async () => {
       try {
-        for (const client of webSocketServer.clients) {
-          try {
-            client.terminate();
-          } catch (error) {
-            reportError(error);
-          }
-        }
-
-        try {
-          await new Promise<void>((resolveClose, rejectClose) => {
-            webSocketServer.close((error) => {
-              if (error !== undefined) {
-                rejectClose(error);
-              } else {
-                resolveClose();
-              }
-            });
-          });
-        } catch (error) {
-          reportError(error);
-        }
+        await closeWebSocketServer(webSocketServer, { onError: reportError });
+      } catch (error) {
+        reportError(error);
       } finally {
         try {
           await handler.dispose();
