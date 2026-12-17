@@ -113,11 +113,20 @@ describe('SessionManager', () => {
         const firstTab = yield* manager.get(firstTabId);
         const duplicatedTab = yield* manager.get(duplicatedTabId);
 
+        // Expiring one tab must not discard the document's identity group
+        // while another tab is still alive. The expired tab must not silently
+        // get a new runtime when it attempts to reconnect.
+        yield* manager.close(firstTabId);
+        const expiredTabReconnect = yield* manager.resolveClientSession(documentId, 'tab-one');
+        const duplicatedTabAfterSiblingClose = yield* manager.resolveClientSession(documentId, 'tab-two');
+
         return {
           documentId,
           firstTabId,
           duplicatedTabId,
           duplicatedTabReconnectId,
+          expiredTabReconnect,
+          duplicatedTabAfterSiblingClose,
           firstTab,
           duplicatedTab,
         };
@@ -136,6 +145,8 @@ describe('SessionManager', () => {
     expect(result.firstTabId).toBe(result.documentId);
     expect(result.duplicatedTabId).not.toBe(result.firstTabId);
     expect(result.duplicatedTabReconnectId).toBe(result.duplicatedTabId);
+    expect(Option.isNone(result.expiredTabReconnect)).toBe(true);
+    expect(result.duplicatedTabAfterSiblingClose).toEqual(Option.some(result.duplicatedTabId));
     expect(Option.isSome(result.firstTab)).toBe(true);
     expect(Option.isSome(result.duplicatedTab)).toBe(true);
     expect(createdUsers).toEqual(['visitor-123', 'visitor-123']);
