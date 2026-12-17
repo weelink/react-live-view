@@ -19,25 +19,23 @@ const duplicateDocumentPlugin = (): Plugin => ({
   name: 'react-live-view-duplicate-document-test',
   enforce: 'pre',
   configureServer(viteServer) {
-    return () => {
-      viteServer.middlewares.use((request, response, next) => {
-        if (request.url !== '/__duplicate') {
-          next();
-          return;
-        }
+    viteServer.middlewares.use((request, response, next) => {
+      if (request.url !== '/__duplicate') {
+        next();
+        return;
+      }
 
-        if (duplicatedDocumentHtml === undefined) {
-          response.writeHead(404);
-          response.end('No document has been captured for duplication.');
-          return;
-        }
+      if (duplicatedDocumentHtml === undefined) {
+        response.writeHead(404);
+        response.end('No document has been captured for duplication.');
+        return;
+      }
 
-        response.writeHead(200, {
-          'content-type': 'text/html; charset=utf-8',
-        });
-        response.end(duplicatedDocumentHtml);
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
       });
-    };
+      response.end(duplicatedDocumentHtml);
+    });
   },
 });
 
