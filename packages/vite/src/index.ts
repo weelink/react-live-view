@@ -621,6 +621,12 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       },
     },
 
+    async closeServer() {
+      // Vite awaits this hook when its development server is closing. The
+      // HTTP server's close event may already have started the same cleanup.
+      await dispose();
+    },
+
     async closeBundle() {
       if (disposePromise !== undefined || documentHandler !== undefined || webSocketServer !== undefined) {
         await dispose();
