@@ -10,6 +10,9 @@ export default defineConfig({
     tailwindcss(),
     reactLiveView({
       entry: './src/App.tsx',
+      // The demo intentionally treats all visitors as one demo user.
+      // Real applications should resolve this from their trusted auth layer.
+      resolveUser: () => 'demo-user',
     }),
   ],
 });
