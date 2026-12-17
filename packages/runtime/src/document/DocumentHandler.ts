@@ -66,7 +66,9 @@ export interface DocumentHandler {
   /**
    * Handles an incoming document request.
    *
-   * A new Session is created for each successful GET request.
+   * A bootstrap Session is created for each successful GET request. The
+   * first browser runtime claims that Session; duplicated browser runtimes
+   * receive independent Sessions while reusing the document bootstrap data.
    *
    * @param request The incoming Web Standard request.
    * @returns The HTTP response containing the rendered document.
