@@ -15,6 +15,7 @@ import { diffHostTreeSnapshots } from '../renderer/HostTreeDiff.js';
 import type { HostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 import { createReactRenderer } from '../renderer/ReactRenderer.js';
+import { ReducerBindingRegistry } from '../sync-reducer/ReducerBindingRegistry.js';
 import { SyncBinding, type SyncBindingLifecycle } from '../sync-state/SyncBinding.js';
 import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 import { SyncBindingRegistry } from '../sync-state/SyncBindingRegistry.js';
@@ -82,6 +83,7 @@ export class SessionFactory extends Context.Service<
           Effect.gen(function* () {
             const scope = yield* Scope.Scope;
             const syncBindings = yield* SyncBindingRegistry.make;
+            const reducerBindings = yield* ReducerBindingRegistry.make;
 
             let hostRevision = 0;
             let lastSnapshot: HostTreeSnapshot | undefined;
@@ -266,6 +268,7 @@ export class SessionFactory extends Context.Service<
               Effect.sync(() =>
                 createReactRenderer({
                   syncBindingRegistry: syncBindings,
+                  reducerBindingRegistry: reducerBindings,
                   onCommit: publishCommit,
                   onSyncBindingRegister,
                   onSyncBindingUnregister,
