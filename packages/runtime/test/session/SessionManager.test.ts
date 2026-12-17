@@ -2,12 +2,11 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from 'effect';
 import { act, createElement, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { useSyncReducer } from '../../src/sync-reducer/useSyncReducer.js';
-
 import type { Session } from '../../src/session/Session.js';
 import { SessionFactory } from '../../src/session/SessionFactory.js';
 import type { SessionId } from '../../src/session/SessionId.js';
 import { SessionManager } from '../../src/session/SessionManager.js';
+import { useSyncReducer } from '../../src/sync-reducer/useSyncReducer.js';
 
 const makeTestSession = (id: SessionId): Session => ({ id }) as Session;
 
