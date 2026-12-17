@@ -64,6 +64,20 @@ interface BootstrapPayload {
 
 The protocol version identifies the serialization contract used by the payload.
 
+The bootstrap Session identifier identifies the rendered document, not an exclusive
+browser tab. Each browser runtime supplies a separate client-instance identifier
+when it opens its WebSocket. The first client instance claims the Session created
+for the document request. If the browser duplicates that document into another
+tab, the new browser runtime receives its own server-side Session, React tree and
+Host Tree even though it starts from the same bootstrap HTML and Session identifier.
+A reconnect from the same browser runtime reuses its client-instance identifier
+and therefore resumes that runtime's existing Session while it remains retained.
+
+The client-instance identifier is generated in the browser runtime. It is not
+embedded in the HTML, stored in a shared cookie, or used as an authenticated user
+identity. User- and application-scoped state remains shared through their separate
+execution contexts.
+
 The bootstrap contains the committed application Host Tree snapshot. It does not contain React component definitions, component instances, Fiber data, or server-side handler functions.
 
 ## 4. Host Tree snapshot model
