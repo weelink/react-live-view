@@ -18,14 +18,30 @@ export interface ReducerBindingSnapshot<State> {
  */
 export class ReducerDispatchQueue {
   private pending: Promise<void> = Promise.resolve();
+  private pendingCount = 0;
+
+  constructor(private readonly capacity = 64) {
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      throw new Error('Reducer dispatch queue capacity must be a positive integer.');
+    }
+  }
 
   /** Enqueues an operation after all earlier operations in this context. */
   readonly enqueue = (operation: () => void): Promise<void> => {
+    if (this.pendingCount >= this.capacity) {
+      return Promise.reject(new Error(`Reducer dispatch queue is full (capacity: ${this.capacity}).`));
+    }
+
+    this.pendingCount += 1;
     const result = this.pending.then(operation);
 
     this.pending = result.then(
-      () => undefined,
-      () => undefined
+      () => {
+        this.pendingCount -= 1;
+      },
+      () => {
+        this.pendingCount -= 1;
+      }
     );
 
     return result;
