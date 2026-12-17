@@ -119,7 +119,7 @@ function App() {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>React Live View - Demo</title>
-        <link rel="stylesheet" href="/src/styles.css" />
+        <link rel="stylesheet" href="/src/styles.css" precedence="default" />
       </head>
 
       <body className="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
