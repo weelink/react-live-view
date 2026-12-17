@@ -1,11 +1,46 @@
 import { Effect, Option } from 'effect';
-import { createElement } from 'react';
+import { createElement, useId } from 'react';
 import { describe, expect, it } from 'vitest';
 import { createReactRenderer } from '../../src/renderer/ReactRenderer.js';
 import { SyncBinding } from '../../src/sync-state/SyncBinding.js';
 import { makeSyncBindingId } from '../../src/sync-state/SyncBindingId.js';
 import { SyncBindingRegistry } from '../../src/sync-state/SyncBindingRegistry.js';
 import { useSyncBinding } from '../../src/sync-state/useSyncBinding.js';
+
+const IdentityProbe = ({ ids, index }: { readonly ids: string[]; readonly index: number }) => {
+  const id = useId();
+  ids[index] = id;
+
+  return createElement('span', null, id);
+};
+
+const createIdentityTree = (ids: string[]) =>
+  createElement(
+    'main',
+    null,
+    createElement(IdentityProbe, { ids, index: 0 }),
+    createElement(IdentityProbe, { ids, index: 1 })
+  );
+
+const KeyedIdentityProbe = ({
+  ids,
+  name,
+}: {
+  readonly ids: Record<string, string>;
+  readonly name: string;
+}) => {
+  const id = useId();
+  ids[name] = id;
+
+  return createElement('span', null, id);
+};
+
+const createKeyedIdentityTree = (ids: Record<string, string>, names: readonly string[]) =>
+  createElement(
+    'main',
+    null,
+    ...names.map((name) => createElement(KeyedIdentityProbe, { key: name, ids, name }))
+  );
 
 let lifecycleBinding: SyncBinding<number> | undefined;
 const rerenderBindings: SyncBinding<number>[] = [];
@@ -28,6 +63,71 @@ const SharedBindingProbe = () => {
 };
 
 describe('useSyncBinding', () => {
+  it('generates matching useId values for equivalent independent renderer roots', () => {
+    const firstIds = ['', ''];
+    const secondIds = ['', ''];
+    const firstRenderer = createReactRenderer();
+    const secondRenderer = createReactRenderer();
+
+    try {
+      firstRenderer.render(createIdentityTree(firstIds));
+      secondRenderer.render(createIdentityTree(secondIds));
+
+      expect(firstIds).toEqual(secondIds);
+      expect(new Set(firstIds).size).toBe(2);
+    } finally {
+      firstRenderer.unmount();
+      secondRenderer.unmount();
+    }
+  });
+
+  it('preserves keyed useId values on reorder but assigns different IDs in a fresh root', () => {
+    const reorderedIds: Record<string, string> = {};
+    const freshIds: Record<string, string> = {};
+    const reorderedRenderer = createReactRenderer();
+    const freshRenderer = createReactRenderer();
+
+    try {
+      reorderedRenderer.render(createKeyedIdentityTree(reorderedIds, ['first', 'second']));
+      const initialIds = { ...reorderedIds };
+
+      reorderedRenderer.render(createKeyedIdentityTree(reorderedIds, ['second', 'first']));
+      freshRenderer.render(createKeyedIdentityTree(freshIds, ['second', 'first']));
+
+      expect(reorderedIds).toEqual(initialIds);
+      expect(freshIds).toEqual({
+        first: initialIds.second,
+        second: initialIds.first,
+      });
+    } finally {
+      reorderedRenderer.unmount();
+      freshRenderer.unmount();
+    }
+  });
+
+  it('assigns different IDs when a conditional sibling is inserted', () => {
+    const existingRootIds: Record<string, string> = {};
+    const freshRootIds: Record<string, string> = {};
+    const existingRootRenderer = createReactRenderer();
+    const freshRootRenderer = createReactRenderer();
+
+    try {
+      existingRootRenderer.render(createKeyedIdentityTree(existingRootIds, ['target']));
+      const originalTargetId = existingRootIds.target;
+
+      existingRootRenderer.render(
+        createKeyedIdentityTree(existingRootIds, ['leading', 'target'])
+      );
+      freshRootRenderer.render(createKeyedIdentityTree(freshRootIds, ['leading', 'target']));
+
+      expect(existingRootIds.target).toBe(originalTargetId);
+      expect(freshRootIds.target).not.toBe(existingRootIds.target);
+    } finally {
+      existingRootRenderer.unmount();
+      freshRootRenderer.unmount();
+    }
+  });
+
   it('activates after commit and disposes on unmount', async () => {
     lifecycleBinding = undefined;
 
