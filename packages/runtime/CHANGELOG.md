@@ -1,5 +1,11 @@
 # @react-live-view/runtime
 
+## 0.0.5
+
+### Patch Changes
+
+- 9f0cd91: Implement application-scoped `useSyncReducer` bindings shared across all Sessions owned by a document handler.
+
 ## 0.0.4
 
 ### Patch Changes
