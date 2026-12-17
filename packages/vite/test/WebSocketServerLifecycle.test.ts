@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { WebSocket, type WebSocket as WebSocketClient, WebSocketServer } from 'ws';
+import { WebSocket, type WebSocket as WebSocketClient, type WebSocketServer } from 'ws';
 import { closeWebSocketServer } from '../src/WebSocketServerLifecycle.js';
 
 interface FakeWebSocketServer {
