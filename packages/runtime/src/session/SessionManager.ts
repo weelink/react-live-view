@@ -209,7 +209,7 @@ export class SessionManager extends Context.Service<
             });
           });
 
-        const close = (id: SessionId) =>
+        const closeSession = (id: SessionId) =>
           Effect.uninterruptible(
             Effect.gen(function* () {
               const managed = yield* Ref.modify(sessions, (current) => {
@@ -229,36 +229,65 @@ export class SessionManager extends Context.Service<
                   yield* Fiber.interrupt(managed.expiryFiber);
                 }
 
-                yield* forgetClientSession(id);
                 yield* Scope.close(managed.scope, Exit.void);
               }
             })
           );
 
+        const close = (id: SessionId) =>
+          Effect.uninterruptible(
+            clientSessionSemaphore.withPermit(
+              Effect.gen(function* () {
+                const managed = yield* Ref.modify(sessions, (current) => {
+                  const managed = current.get(id);
+
+                  if (managed === undefined) {
+                    return [undefined, current] as const;
+                  }
+
+                  const next = new Map(current);
+                  next.delete(id);
+                  return [managed, next] as const;
+                });
+
+                if (managed !== undefined) {
+                  if (managed.expiryFiber !== undefined) {
+                    yield* Fiber.interrupt(managed.expiryFiber);
+                  }
+
+                  yield* forgetClientSession(id);
+                  yield* Scope.close(managed.scope, Exit.void);
+                }
+              })
+            )
+          );
+
         const expire = (id: SessionId, generation: number) =>
           Effect.uninterruptible(
-            Effect.gen(function* () {
-              const managed = yield* Ref.modify(sessions, (current) => {
-                const managed = current.get(id);
+            clientSessionSemaphore.withPermit(
+              Effect.gen(function* () {
+                const managed = yield* Ref.modify(sessions, (current) => {
+                  const managed = current.get(id);
 
-                if (
-                  managed === undefined ||
-                  managed.generation !== generation ||
-                  managed.connectionToken !== undefined
-                ) {
-                  return [undefined, current] as const;
+                  if (
+                    managed === undefined ||
+                    managed.generation !== generation ||
+                    managed.connectionToken !== undefined
+                  ) {
+                    return [undefined, current] as const;
+                  }
+
+                  const next = new Map(current);
+                  next.delete(id);
+                  return [managed, next] as const;
+                });
+
+                if (managed !== undefined) {
+                  yield* forgetClientSession(id);
+                  yield* Scope.close(managed.scope, Exit.void);
                 }
-
-                const next = new Map(current);
-                next.delete(id);
-                return [managed, next] as const;
-              });
-
-              if (managed !== undefined) {
-                yield* forgetClientSession(id);
-                yield* Scope.close(managed.scope, Exit.void);
-              }
-            })
+              })
+            )
           );
 
         const scheduleExpiry = (id: SessionId, generation: number, delayMs: number) =>
@@ -415,7 +444,7 @@ export class SessionManager extends Context.Service<
               const rendered = yield* Effect.exit(render(id));
 
               if (Exit.isFailure(rendered)) {
-                yield* close(id);
+                yield* closeSession(id);
                 return yield* Effect.failCause(rendered.cause);
               }
 
@@ -440,7 +469,7 @@ export class SessionManager extends Context.Service<
               });
 
               if (resolvedId !== id) {
-                yield* close(id);
+                yield* closeSession(id);
               }
 
               return Option.some(resolvedId);
