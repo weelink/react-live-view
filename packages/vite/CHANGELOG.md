@@ -1,5 +1,12 @@
 # @react-live-view/vite
 
+## 0.0.8
+
+### Patch Changes
+
+- 4ca67a5: Await WebSocket client shutdown before disposing the Vite application runtime.
+- @react-live-view/runtime@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes
