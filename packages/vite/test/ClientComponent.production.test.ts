@@ -45,7 +45,6 @@ describe('React Live View production build', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
-      ssr: { external: ['@react-live-view/runtime'] },
       plugins: [
         reactLiveView({
           entry: './AppWithClientComponents.tsx',
