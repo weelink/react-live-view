@@ -10,18 +10,18 @@ const App = () => {
   );
 
   return (
-  <html lang="en">
-    <head>
-      <title>Client component integration test</title>
-    </head>
-    <body>
-      <p>User: {userId}</p>
-      <ClientCounter initialCount={7} label="Counter">
-        <strong>Server-rendered slot</strong>
-      </ClientCounter>
-      <ClientBadge label="Named export" />
-    </body>
-  </html>
+    <html lang="en">
+      <head>
+        <title>Client component integration test</title>
+      </head>
+      <body>
+        <p>User: {userId}</p>
+        <ClientCounter initialCount={7} label="Counter">
+          <strong>Server-rendered slot</strong>
+        </ClientCounter>
+        <ClientBadge label="Named export" />
+      </body>
+    </html>
   );
 };
 
