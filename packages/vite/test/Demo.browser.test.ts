@@ -44,8 +44,14 @@ describe('React Live View demo in Chromium', () => {
     const secondTab = await browser.newPage();
     const pageErrors: Error[] = [];
 
-    firstTab.on('pageerror', (error) => pageErrors.push(error));
-    secondTab.on('pageerror', (error) => pageErrors.push(error));
+    firstTab.on('pageerror', (error) => {
+      pageErrors.push(error);
+      console.error('[demo:first-tab]', error.stack ?? error.message);
+    });
+    secondTab.on('pageerror', (error) => {
+      pageErrors.push(error);
+      console.error('[demo:second-tab]', error.stack ?? error.message);
+    });
 
     try {
       const firstResponse = await firstTab.goto(baseUrl, { waitUntil: 'domcontentloaded' });
