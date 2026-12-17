@@ -98,14 +98,14 @@ const waitForMessage = (socket: WebSocket): Promise<string> =>
     socket.once('close', onClose);
   });
 
-const waitForClose = (socket: WebSocket): Promise<void> =>
+const waitForClose = (socket: WebSocket): Promise<number> =>
   new Promise((resolveClose) => {
     if (socket.readyState === WebSocket.CLOSED) {
-      resolveClose();
+      resolveClose(1006);
       return;
     }
 
-    socket.once('close', () => resolveClose());
+    socket.once('close', (code) => resolveClose(code));
   });
 
 describe('Node production server adapter', () => {
@@ -258,8 +258,9 @@ describe('Node production server adapter', () => {
 
       expect(secondDispose).toBe(firstDispose);
 
-      await Promise.all([socketClosePromise, firstDispose]);
+      const [closeCode] = await Promise.all([socketClosePromise, firstDispose]);
 
+      expect(closeCode).toBe(1001);
       expect(connectedSocket.readyState).toBe(WebSocket.CLOSED);
 
       // Disposing the adapter must not close the host application's HTTP server.
