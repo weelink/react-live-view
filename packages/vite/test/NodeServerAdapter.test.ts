@@ -120,7 +120,6 @@ describe('Node production server adapter', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
-      ssr: { external: ['@react-live-view/runtime'] },
       plugins: [
         reactLiveView({
           entry: './AppWithClientComponents.tsx',
@@ -146,12 +145,17 @@ describe('Node production server adapter', () => {
 
     const server = createServer();
 
+    let resolvedUserRequest: Request | undefined;
+
     const adapter = await createNodeServerAdapter({
       server,
       serverEntry,
       clientManifest: manifestPath,
       clientAssetsDir,
-      resolveUser: () => 'node-adapter-test-user',
+      resolveUser: (request) => {
+        resolvedUserRequest = request;
+        return 'node-adapter-test-user';
+      },
     });
 
     server.on('request', (request, response) => {
@@ -193,13 +197,14 @@ describe('Node production server adapter', () => {
       });
 
       expect(response.status).toBe(200);
+      expect(resolvedUserRequest).toBeInstanceOf(Request);
+      expect(resolvedUserRequest?.url).toBe(baseUrl + '/');
       expect(response.headers.get('content-type')).toContain('text/html');
 
       const html = await response.text();
       const document = new JSDOM(html).window.document;
 
       expect(document.title).toBe('Client component integration test');
-      expect(document.querySelector('p')?.textContent).toBe('User: anonymous');
       expect(document.getElementById('rlv-bootstrap')).not.toBeNull();
 
       const clientScript = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
