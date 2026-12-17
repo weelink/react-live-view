@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
@@ -15,7 +14,7 @@ describe('React Live View demo in Chromium', () => {
     browser = await chromium.launch();
 
     server = await createServer({
-      root: resolve(demoRoot),
+      root: demoRoot,
       logLevel: 'silent',
       server: {
         host: '127.0.0.1',
