@@ -10,6 +10,9 @@ export default defineConfig({
     tailwindcss(),
     reactLiveView({
       entry: './src/App.tsx',
+      // All demo visitors use one example account. Real apps should resolve
+      // their stable user ID from a trusted authentication session.
+      resolveUser: () => 'demo-user',
     }),
   ],
 });
