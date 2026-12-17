@@ -10,8 +10,8 @@ import type { SyncReducerDispatch, SyncReducerOptions, UseSyncReducer } from './
  * Creates reducer state in the selected execution context.
  *
  * Browser bindings use an automatically generated identity local to the
- * current Session. User bindings require a stable explicit ID and are
- * namespaced by the authenticated user identity.
+ * current Session. User bindings are namespaced by authenticated identity,
+ * while application bindings are shared by every Session in the handler.
  */
 export const useSyncReducer: UseSyncReducer = <State, Action>(
   reducer: Reducer<State, Action>,
@@ -47,9 +47,19 @@ export const useSyncReducer: UseSyncReducer = <State, Action>(
 
     registry = runtime.userRegistry;
     executionContextId = runtime.userId;
-    bindingId = JSON.stringify([runtime.userId, options.id]);
+    bindingId = JSON.stringify(['user', runtime.userId, options.id]);
   } else {
-    throw new Error("The 'application' range of useSyncReducer is not implemented yet.");
+    if (runtime.applicationRegistry === undefined) {
+      throw new Error("The 'application' range of useSyncReducer requires an application reducer registry.");
+    }
+
+    if (options === undefined || options.id.length === 0) {
+      throw new Error("The 'application' range of useSyncReducer requires a non-empty options.id.");
+    }
+
+    registry = runtime.applicationRegistry;
+    executionContextId = 'application';
+    bindingId = JSON.stringify(['application', options.id]);
   }
 
   const [binding] = useState(() =>
