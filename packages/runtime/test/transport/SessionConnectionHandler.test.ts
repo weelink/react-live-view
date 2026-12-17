@@ -510,6 +510,65 @@ describe('SessionConnectionHandler', () => {
     }
   });
 
+  it('does not attach a connection attempt after it has been superseded', async () => {
+    const fakeSession = await createFakeSession();
+    const firstTransport = createTestTransport();
+    const secondTransport = createTestTransport();
+    const acquisitionStarted = await Effect.runPromise(Deferred.make<void>());
+    const acquisitionGate = await Effect.runPromise(Deferred.make<void>());
+
+    let currentToken: object | undefined;
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+      onConnect: (_id, token) =>
+        Effect.sync(() => {
+          currentToken = token;
+          return true;
+        }),
+      isCurrentConnection: (_id, token) => Effect.sync(() => currentToken === token),
+    });
+
+    // Hold the first connection during Socket reader acquisition. The second
+    // connection can then become active before the first one is ready to attach.
+    const delayedSocket = new Proxy(firstTransport.socket, {
+      get(target, property, receiver) {
+        if (property === 'reader') {
+          return Effect.gen(function* () {
+            yield* Deferred.succeed(acquisitionStarted, undefined);
+            yield* Deferred.await(acquisitionGate);
+            return yield* target.reader;
+          });
+        }
+
+        return Reflect.get(target, property, receiver);
+      },
+    }) as typeof firstTransport.socket;
+
+    try {
+      await Effect.runPromise(handler.connectSocket(sessionId, delayedSocket));
+      await Effect.runPromise(Deferred.await(acquisitionStarted));
+
+      await Effect.runPromise(handler.connectSocket(sessionId, secondTransport.socket));
+      const secondLease = fakeSession.getActiveConnection()?.lease;
+
+      expect(secondLease).toBeDefined();
+      expect(secondTransport.isClosed()).toBe(false);
+
+      await Effect.runPromise(Deferred.succeed(acquisitionGate, undefined));
+
+      await vi.waitFor(() => {
+        expect(firstTransport.isClosed()).toBe(true);
+      });
+
+      expect(secondTransport.isClosed()).toBe(false);
+      expect(fakeSession.getActiveConnection()?.lease).toBe(secondLease);
+    } finally {
+      await Effect.runPromise(Deferred.succeed(acquisitionGate, undefined));
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
   it('encodes outgoing Session messages as protocol JSON', async () => {
     const fakeSession = await createFakeSession();
     const transport = createTestTransport();
