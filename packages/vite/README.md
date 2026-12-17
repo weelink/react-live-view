@@ -217,9 +217,8 @@ The host application remains responsible for starting and closing the HTTP serve
 | `clientManifest`  | `string`                   | Required    | Absolute path to the Vite client manifest.                |
 | `clientAssetsDir` | `string`                   | Required    | Absolute directory containing client assets.              |
 | `webSocketPath`   | `string`                   | `/__rlv/ws` | WebSocket endpoint.                                       |
-| `resolveUser`   | `(request: Request) => string | null` | `null`      | Resolves a trusted authenticated user ID for user-scoped reducers. |
 | `assetPrefix`     | `string`                   | `/`         | URL prefix used for generated assets.                     |
-| `resolveUser`     | `(request: Request) => string | null` | `null`      | Resolves a trusted authenticated user ID for user-scoped reducers. |
+| `resolveUser`     | Request-to-user-ID callback (or `null`) | `null`      | Resolves a trusted authenticated user ID for user-scoped reducers. |
 | `onError`         | `(error: unknown) => void` | —           | Receives runtime, request, connection and cleanup errors. |
 
 The adapter's `handleRequest(request, response)` method returns `true` when it handled the request and `false` when the host application should continue handling it.
@@ -234,6 +233,7 @@ The `reactLiveView` plugin accepts the following options:
 | --------------- | -------------------------- | ----------- | --------------------------------------------------------- |
 | `entry`         | `string`                   | Required    | Application entry module, relative to the Vite root.      |
 | `webSocketPath` | `string`                   | `/__rlv/ws` | WebSocket endpoint used by browser Sessions.              |
+| `resolveUser`   | Request-to-user-ID callback (or `null`) | `null`      | Resolves a trusted authenticated user ID for user-scoped reducers. |
 | `onError`       | `(error: unknown) => void` | —           | Receives application, HTTP, WebSocket and cleanup errors. |
 
 ## Browser runtime
