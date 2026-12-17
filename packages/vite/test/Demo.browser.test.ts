@@ -62,6 +62,7 @@ describe('React Live View demo in Chromium', () => {
 
       const firstTimezone = firstTab.locator('#timezone');
       await firstTimezone.waitFor({ state: 'visible' });
+      await firstTab.locator('head link[href="/src/styles.css"]').waitFor({ state: 'attached' });
 
       const secondResponse = await secondTab.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       expect(secondResponse?.status()).toBe(200);
