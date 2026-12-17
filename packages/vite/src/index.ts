@@ -486,7 +486,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       }
 
       documentHandler = await loadDocumentHandler(server);
-      webSocketServer = new WebSocketServer({ noServer: true });
+      webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
 
       serverInfo('Development server integration ready.', {
         entry: options.entry,

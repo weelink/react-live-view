@@ -398,6 +398,32 @@ describe('React Live View Vite plugin', () => {
     }
   }, 20_000);
 
+  it('rejects WebSocket messages larger than the configured payload limit', async () => {
+    const documentResponse = await fetch(`${baseUrl}/`, {
+      headers: { accept: 'text/html' },
+    });
+    const bootstrap = readBootstrap(await documentResponse.text());
+    const socket = new WebSocket(
+      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`
+    );
+
+    try {
+      const snapshotPromise = waitForMessage(socket);
+      await waitForOpen(socket);
+      expect(JSON.parse(await snapshotPromise)).toMatchObject({ type: 'host-tree-snapshot' });
+
+      const closed = new Promise<number>((resolve) => {
+        socket.once('close', (code) => resolve(code));
+      });
+
+      socket.send('x'.repeat(1_048_577));
+
+      await expect(closed).resolves.toBe(1009);
+    } finally {
+      socket.terminate();
+    }
+  }, 20_000);
+
   it('preserves browser Sessions and component state during React Fast Refresh', async () => {
     const hotSend = vi.spyOn(server.hot, 'send');
 

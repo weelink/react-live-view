@@ -52,6 +52,8 @@ interface BootstrapPayload {
 }
 
 const RETRY_DELAYS = [250, 500, 1_000, 2_000] as const;
+const MAX_PROTOCOL_MESSAGE_BYTES = 1_048_576;
+const MAX_BUFFERED_AMOUNT_BYTES = 1_048_576;
 
 const browserInfo = (message: string): void => {
   console.info(`%c🟢 [react-live-view] %c${message}`, 'color: #16a34a; font-weight: bold', 'color: inherit');
@@ -183,11 +185,13 @@ const openWebSocket = (url: string, sockets: Set<WebSocket>): Effect.Effect<WebS
 
       settled = true;
       cleanup();
+      sockets.delete(socket);
       resume(Effect.fail(error));
     };
 
     const abort = (): void => {
       cleanup();
+      sockets.delete(socket);
       socket.close();
     };
 
@@ -210,6 +214,7 @@ const openWebSocket = (url: string, sockets: Set<WebSocket>): Effect.Effect<WebS
 
     return Effect.sync(() => {
       cleanup();
+      sockets.delete(socket);
       socket.close();
     });
   });
@@ -293,6 +298,14 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
       if (!encoded.ok) {
         throw encoded.error;
+      }
+
+      const messageBytes = new TextEncoder().encode(encoded.value).byteLength;
+      if (messageBytes > MAX_PROTOCOL_MESSAGE_BYTES) {
+        throw new Error(`The Live View protocol message exceeds the ${MAX_PROTOCOL_MESSAGE_BYTES}-byte limit.`);
+      }
+      if (socket.bufferedAmount + messageBytes > MAX_BUFFERED_AMOUNT_BYTES) {
+        throw new Error(`The Live View WebSocket send buffer exceeds the ${MAX_BUFFERED_AMOUNT_BYTES}-byte limit.`);
       }
 
       socket.send(encoded.value);
@@ -404,6 +417,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         }
 
         settled = true;
+        sockets.delete(socket);
 
         const wasReady = connectionReady;
 
