@@ -5,8 +5,8 @@ The demo demonstrates the three `useSyncReducer` sharing scopes using server-own
 | Scope | Demo feature | Expected behavior |
 | --- | --- | --- |
 | `browser` | Selected workspace | Independent for each Session/tab. |
-| `user` | Timezone preference | Shared by Sessions resolved to the same user ID. |
-| `application` | Chat messages | Shared by all Sessions created by this document handler. |
+| `user` | Timezone preference | Shared by tabs in the same browser profile. |
+| `application` | Chat messages | Shared by every visitor to this application. |
 
 ## Run
 
@@ -18,14 +18,17 @@ pnpm --filter @react-live-view/example-demo dev
 
 Open the Vite URL in two tabs. Change the workspace in one tab (the other tab remains unchanged), change the timezone (both tabs converge), and send a chat message (both tabs receive it).
 
-The demo deliberately resolves every visitor to the same `demo-user` identity so the user scope is easy to observe without introducing a pretend authentication system. This is demo configuration, not an authentication example. A real application must resolve the identity from a trusted authentication/session layer and return `null` for anonymous requests. Never derive the user ID directly from a browser-controlled query parameter or header.
+To see the difference between user and application scope, open the demo in a separate browser profile or a private/incognito window:
 
-The production Node adapter uses the same demo-only identity. Build and run it with:
+- A timezone change is shared between tabs in the same browser profile, but not with the other profile.
+- A chat message is shared across both profiles.
+- A workspace selection remains independent in every tab.
 
-```bash
-pnpm --filter @react-live-view/example-demo build
-pnpm --filter @react-live-view/example-demo start
-```
+## Visitor identity
+
+The Vite demo middleware issues a random visitor ID on the first HTML document request and stores it in an `HttpOnly`, `SameSite=Lax` cookie. The cookie value is signed with a process-local secret; invalid or missing cookies receive a new identity. The middleware overwrites the internal request header used by `resolveUser`, so a browser cannot choose another visitor ID by supplying that header.
+
+This is an anonymous demo identity, not authentication. Clearing the cookie or restarting the dev server creates a new visitor identity. A real application should resolve an authenticated user ID from its trusted authentication/session layer and return `null` for anonymous requests. Do not treat a visitor cookie as proof of a real-world user identity.
 
 ## Implementation notes
 
