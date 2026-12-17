@@ -2,6 +2,7 @@ import { useSyncReducer, useSyncState } from '@react-live-view/runtime';
 import { useEffect, useRef, useState } from 'react';
 
 import { ChatComposer } from './ChatComposer.js';
+import { DemoStyles } from './DemoStyles.js';
 import {
   chatReducer,
   timezoneReducer,
@@ -154,10 +155,10 @@ function App() {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light" />
         <title>React Live View - Demo</title>
-        <link rel="stylesheet" href="/src/styles.css" />
       </head>
 
       <body className="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
+        <DemoStyles />
         <main className="mx-auto flex min-h-screen max-w-5xl flex-col gap-8 px-6 py-10 md:py-14">
           <header className="text-center">
             <p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-indigo-600">
