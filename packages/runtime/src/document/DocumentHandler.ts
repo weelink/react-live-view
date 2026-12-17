@@ -272,7 +272,9 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
         const manager = yield* SessionManager;
         const clientSessionId = yield* manager.resolveClientSession(sessionId as SessionId, clientId);
 
-        const targetSessionId = Option.isSome(clientSessionId) ? clientSessionId.value : (sessionId as SessionId);
+        const targetSessionId = Option.isSome(clientSessionId)
+          ? clientSessionId.value
+          : (sessionId as SessionId);
 
         yield* connectionHandler.connectSocket(targetSessionId, socket);
       })
