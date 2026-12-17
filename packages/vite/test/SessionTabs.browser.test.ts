@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright';
-import { createServer, type ViteDevServer } from 'vite';
+import { createServer, type Plugin, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import reactLiveView from '../src/index.js';
 
@@ -11,8 +11,33 @@ interface BootstrapPayload {
 let browser: Browser;
 let server: ViteDevServer;
 let baseUrl: string;
+let duplicatedDocumentHtml: string | undefined;
 
 const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
+
+const duplicateDocumentPlugin = (): Plugin => ({
+  name: 'react-live-view-duplicate-document-test',
+  enforce: 'pre',
+  configureServer(viteServer) {
+    viteServer.middlewares.use((request, response, next) => {
+      if (request.url !== '/__duplicate') {
+        next();
+        return;
+      }
+
+      if (duplicatedDocumentHtml === undefined) {
+        response.writeHead(404);
+        response.end('No document has been captured for duplication.');
+        return;
+      }
+
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+      });
+      response.end(duplicatedDocumentHtml);
+    });
+  },
+});
 
 const readBootstrap = (html: string): BootstrapPayload => {
   const match = html.match(/<script id="rlv-bootstrap" type="application\/json">([\s\S]*?)<\/script>/);
@@ -40,6 +65,7 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       root: fixtureRoot,
       logLevel: 'silent',
       plugins: [
+        duplicateDocumentPlugin(),
         reactLiveView({
           entry: './App.tsx',
         }),
@@ -144,7 +170,7 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
 
       // Keep the exact original HTML and bootstrap Session ID. Serving this
       // same document in another Window emulates the browser's Duplicate Tab.
-      const duplicatedDocumentHtml = await firstResponse!.text();
+      duplicatedDocumentHtml = await firstResponse!.text();
       const bootstrap = readBootstrap(duplicatedDocumentHtml);
 
       await firstPage.getByRole('button').waitFor({ state: 'visible' });
@@ -156,15 +182,7 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       await firstPage.getByRole('button').click();
       await waitForCounter(firstPage, 2);
 
-      await secondPage.route(`${baseUrl}/`, (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'text/html; charset=utf-8',
-          body: duplicatedDocumentHtml,
-        })
-      );
-
-      const secondResponse = await secondPage.goto(baseUrl, {
+      const secondResponse = await secondPage.goto(`${baseUrl}/__duplicate`, {
         waitUntil: 'domcontentloaded',
       });
 
