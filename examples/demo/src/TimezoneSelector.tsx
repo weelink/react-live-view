@@ -1,4 +1,4 @@
-import type { TimeZone } from './timeZones.js';
+import { type TimeZone, timeZones } from './timeZones.js';
 
 interface TimezoneSelectorProps {
   readonly timeZone: TimeZone;
@@ -18,9 +18,11 @@ export const TimezoneSelector = ({ timeZone, onSelect }: TimezoneSelectorProps) 
       onChange={(event) => onSelect(event.currentTarget.value as TimeZone)}
       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
     >
-      <option value="Europe/Amsterdam">Amsterdam</option>
-      <option value="America/New_York">New York</option>
-      <option value="Asia/Tokyo">Tokyo</option>
+      {timeZones.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
     </select>
 
     <p className="text-xs text-slate-500">User-scoped reducer: {timeZone}</p>
