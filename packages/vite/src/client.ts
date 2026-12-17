@@ -214,6 +214,7 @@ const openWebSocket = (url: string, sockets: Set<WebSocket>): Effect.Effect<WebS
 
     return Effect.sync(() => {
       cleanup();
+      sockets.delete(socket);
       socket.close();
     });
   });
