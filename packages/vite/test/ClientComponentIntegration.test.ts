@@ -33,7 +33,6 @@ describe('Client component integration', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
-      ssr: { external: ['@react-live-view/runtime'] },
       plugins: [
         reactLiveView({
           entry: './AppWithClientComponents.tsx',
