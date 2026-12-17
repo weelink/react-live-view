@@ -46,7 +46,7 @@ export const useSyncReducer: UseSyncReducer = <State, Action>(
     }
 
     registry = runtime.userRegistry;
-    executionContextId = runtime.userId;
+    executionContextId = JSON.stringify(['user', runtime.userId]);
     bindingId = JSON.stringify(['user', runtime.userId, options.id]);
   } else {
     if (runtime.applicationRegistry === undefined) {
@@ -58,7 +58,7 @@ export const useSyncReducer: UseSyncReducer = <State, Action>(
     }
 
     registry = runtime.applicationRegistry;
-    executionContextId = 'application';
+    executionContextId = JSON.stringify(['application']);
     bindingId = JSON.stringify(['application', options.id]);
   }
 
