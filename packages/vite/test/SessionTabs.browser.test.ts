@@ -17,25 +17,38 @@ const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url))
 
 const duplicateDocumentPlugin = (): Plugin => ({
   name: 'react-live-view-duplicate-document-test',
-  enforce: 'pre',
+  enforce: 'post',
   configureServer(viteServer) {
-    viteServer.middlewares.use((request, response, next) => {
-      if (request.url !== '/__duplicate') {
-        next();
-        return;
+    // Let Vite and React Live View pass the synthetic duplicate route through
+    // their document handlers. The post middleware below then serves the
+    // exact previously-rendered bootstrap document on the same origin.
+    viteServer.middlewares.use((request, _response, next) => {
+      if (request.url === '/__duplicate') {
+        request.headers.accept = 'text/plain';
       }
 
-      if (duplicatedDocumentHtml === undefined) {
-        response.writeHead(404);
-        response.end('No document has been captured for duplication.');
-        return;
-      }
-
-      response.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8',
-      });
-      response.end(duplicatedDocumentHtml);
+      next();
     });
+
+    return () => {
+      viteServer.middlewares.use((request, response, next) => {
+        if (request.url !== '/__duplicate') {
+          next();
+          return;
+        }
+
+        if (duplicatedDocumentHtml === undefined) {
+          response.writeHead(404);
+          response.end('No document has been captured for duplication.');
+          return;
+        }
+
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+        });
+        response.end(duplicatedDocumentHtml);
+      });
+    };
   },
 });
 
