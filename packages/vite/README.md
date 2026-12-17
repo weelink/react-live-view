@@ -218,7 +218,7 @@ The host application remains responsible for starting and closing the HTTP serve
 | `clientAssetsDir` | `string`                   | Required    | Absolute directory containing client assets.              |
 | `webSocketPath`   | `string`                                  | `/__rlv/ws` | WebSocket endpoint.                                       |
 | `assetPrefix`     | `string`                                  | `/`         | URL prefix used for generated assets.                     |
-| `resolveUser`     | `DocumentHandlerOptions['resolveUser']`   | —           | Resolves a trusted authenticated user ID for each document request. |
+| `resolveUser`     | `(request: Request) => string | null | Promise<string | null>`   | —           | Resolves a trusted authenticated user ID for each document request. |
 | `onError`         | `(error: unknown) => void`                | —           | Receives runtime, request, connection and cleanup errors. |
 
 The adapter's `handleRequest(request, response)` method returns `true` when it handled the request and `false` when the host application should continue handling it.
@@ -233,7 +233,7 @@ The `reactLiveView` plugin accepts the following options:
 | --------------- | -------------------------- | ----------- | --------------------------------------------------------- |
 | `entry`         | `string`                                | Required    | Application entry module, relative to the Vite root.      |
 | `webSocketPath` | `string`                                | `/__rlv/ws` | WebSocket endpoint used by browser Sessions.              |
-| `resolveUser`   | `DocumentHandlerOptions['resolveUser']` | —           | Resolves a trusted authenticated user ID for each document request. |
+| `resolveUser`   | `(request: Request) => string | null | Promise<string | null>` | —           | Resolves a trusted authenticated user ID for each document request. |
 | `onError`       | `(error: unknown) => void`              | —           | Receives application, HTTP, WebSocket and cleanup errors. |
 
 ## Browser runtime
