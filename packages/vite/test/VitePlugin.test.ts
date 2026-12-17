@@ -37,6 +37,7 @@ interface BootstrapPayload {
 }
 
 let server: ViteDevServer;
+let serverClosed = false;
 let baseUrl: string;
 let webSocketBaseUrl: string;
 let originalAppSource: string;
@@ -227,7 +228,10 @@ describe('React Live View Vite plugin', () => {
   }, 30_000);
 
   afterAll(async () => {
-    await server?.close();
+    if (!serverClosed) {
+      await server?.close();
+      serverClosed = true;
+    }
 
     // Restore the fixture after the Vite watcher has stopped.
     if (originalAppSource !== undefined) {
@@ -603,6 +607,7 @@ describe('React Live View Vite plugin', () => {
       });
 
       await server.close();
+      serverClosed = true;
 
       expect(socket.readyState).toBe(WebSocket.CLOSED);
       await expect(closed).resolves.toBe(1001);
