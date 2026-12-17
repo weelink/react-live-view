@@ -176,31 +176,35 @@ export class SessionManager extends Context.Service<
         const disconnectedMs = retention.disconnectedMs ?? 30_000;
 
         const forgetClientSession = (id: SessionId) =>
-          Ref.update(clientSessionGroups, (current) => {
-            let next = current;
+          Effect.gen(function* () {
+            // Keep expired client IDs as tombstones while another tab from the
+            // same document is active. This prevents a late reconnect from
+            // silently creating a fresh Session after its retention expired.
+            const activeSessions = yield* Ref.get(sessions);
 
-            for (const [documentId, group] of current) {
-              const clients = new Map([...group.clients].filter(([, sessionId]) => sessionId !== id));
+            yield* Ref.update(clientSessionGroups, (current) => {
+              let next = current;
 
-              if (clients.size === group.clients.size) {
-                continue;
-              }
+              for (const [documentId, group] of current) {
+                if (!group.clients.has([...group.clients].find(([, sessionId]) => sessionId === id)?.[0] ?? '')) {
+                  continue;
+                }
 
-              if (next === current) {
-                next = new Map(current);
-              }
+                const hasActiveClient = [...group.clients.values()].some((sessionId) => activeSessions.has(sessionId));
 
-              if (clients.size === 0) {
+                if (hasActiveClient) {
+                  continue;
+                }
+
+                if (next === current) {
+                  next = new Map(current);
+                }
+
                 next.delete(documentId);
-              } else {
-                next.set(documentId, {
-                  ...group,
-                  clients,
-                });
               }
-            }
 
-            return next;
+              return next;
+            });
           });
 
         const close = (id: SessionId) =>
@@ -378,8 +382,10 @@ export class SessionManager extends Context.Service<
 
               const existingId = group.clients.get(clientId);
 
-              if (existingId !== undefined && (yield* Ref.get(sessions)).has(existingId)) {
-                return Option.some(existingId);
+              if (existingId !== undefined) {
+                const isActive = (yield* Ref.get(sessions)).has(existingId);
+
+                return isActive ? Option.some(existingId) : Option.none();
               }
 
               // A new browser runtime needs a separate React root, renderer and
