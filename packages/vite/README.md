@@ -109,6 +109,10 @@ pnpm dev
 
 Open the local URL printed by Vite.
 
+## Routing
+
+React Live View does not provide its own router. Integrate React Router or TanStack Router inside a browser-loaded Client Component. The [routing guide](../../docs/guides/routing.md) explains the setup, deep-link behavior, Session lifecycle, and current server-rendering boundaries.
+
 ## Production
 
 The Vite plugin configures two production build environments:
@@ -371,6 +375,7 @@ When Fast Refresh cannot handle an update, the plugin falls back to a full reloa
 
 ## Current limitations
 
+- Client-side routers are supported inside Client Components, but server-side route matching and request-aware rendering are not integrated.
 - Multiple simultaneous connections per Session are not supported.
 - Advanced backpressure and operational safeguards are not implemented.
 - The production Node adapter currently targets Node.js HTTP servers.
