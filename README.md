@@ -204,7 +204,7 @@ See the [production integration guide](packages/vite/README.md#production) for a
 
 The framework is still under active development.
 
-- A framework-level routing and navigation integration is not yet provided.
+- No first-party router is included. Client-side routing works inside Client Components; server-side route matching and request-aware rendering are not provided. See the [routing guide](docs/guides/routing.md).
 - Multiple simultaneous connections per Session are not supported.
 - Advanced backpressure and operational safeguards are not implemented.
 
