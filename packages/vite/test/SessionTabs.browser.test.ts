@@ -24,11 +24,12 @@ const readBootstrap = (html: string): BootstrapPayload => {
   return JSON.parse(match[1]!) as BootstrapPayload;
 };
 
-const waitForCounter = (page: Page, expected: number): Promise<void> =>
-  page.waitForFunction(
+const waitForCounter = async (page: Page, expected: number): Promise<void> => {
+  await page.waitForFunction(
     (count) => document.querySelector('button')?.textContent?.trim() === `Count: ${count}`,
     expected
   );
+};
 
 describe('React Live View duplicated browser tabs in Chromium', () => {
   beforeAll(async () => {
