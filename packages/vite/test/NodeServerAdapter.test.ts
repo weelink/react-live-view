@@ -198,7 +198,7 @@ describe('Node production server adapter', () => {
 
       expect(response.status).toBe(200);
       expect(resolvedUserRequest).toBeInstanceOf(Request);
-      expect(resolvedUserRequest?.url).toBe(baseUrl + '/');
+      expect(resolvedUserRequest?.url).toBe(`${baseUrl}/`);
       expect(response.headers.get('content-type')).toContain('text/html');
 
       const html = await response.text();
