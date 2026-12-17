@@ -1,5 +1,11 @@
 # @react-live-view/runtime
 
+## 0.0.6
+
+### Patch Changes
+
+- c732d3c: Expose server-side dispatch for registered synchronized reducer bindings.
+
 ## 0.0.5
 
 ### Patch Changes
