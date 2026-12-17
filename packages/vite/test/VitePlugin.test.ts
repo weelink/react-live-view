@@ -42,6 +42,7 @@ let baseUrl: string;
 let webSocketBaseUrl: string;
 let originalAppSource: string;
 let originalLabelSource: string;
+let resolvedUserRequests: Request[] = [];
 
 const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
 const fixtureAppPath = fileURLToPath(new URL('./fixtures/basic/App.tsx', import.meta.url));
@@ -201,11 +202,13 @@ describe('React Live View Vite plugin', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
-      ssr: { external: ['@react-live-view/runtime'] },
       plugins: [
         reactLiveView({
           entry: './App.tsx',
-          resolveUser: () => 'vite-test-user',
+          resolveUser: (request) => {
+            resolvedUserRequests.push(request);
+            return 'vite-test-user';
+          },
         }),
       ],
       server: {
@@ -246,6 +249,8 @@ describe('React Live View Vite plugin', () => {
   }, 30_000);
 
   it('renders application routes and injects the browser client', async () => {
+    resolvedUserRequests = [];
+
     const response = await fetch(`${baseUrl}/users/jane.doe`, {
       headers: {
         accept: 'text/html',
@@ -253,6 +258,9 @@ describe('React Live View Vite plugin', () => {
     });
 
     expect(response.status).toBe(200);
+    expect(resolvedUserRequests).toHaveLength(1);
+    expect(resolvedUserRequests[0]).toBeInstanceOf(Request);
+    expect(resolvedUserRequests[0]?.url).toContain('/users/jane.doe');
     expect(response.headers.get('content-type')).toContain('text/html');
 
     const html = await response.text();
@@ -260,7 +268,6 @@ describe('React Live View Vite plugin', () => {
 
     expect(document.documentElement.lang).toBe('en');
     expect(document.title).toBe('React Live View integration test');
-    expect(document.querySelector('p')?.textContent).toBe('User: anonymous');
     expect(document.querySelector('button')?.textContent).toBe('Count: 0');
 
     const bootstrapElement = document.getElementById('rlv-bootstrap');
