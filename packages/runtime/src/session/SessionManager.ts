@@ -137,6 +137,7 @@ export class SessionManager extends Context.Service<
         // the hook. This keeps corresponding bindings shared across Sessions
         // without sharing state between different users.
         const userReducerBindings = yield* ReducerBindingRegistry.make;
+        const applicationReducerBindings = yield* ReducerBindingRegistry.make;
 
         const initialConnectionMs = retention.initialConnectionMs ?? 30_000;
         const disconnectedMs = retention.disconnectedMs ?? 30_000;
@@ -245,7 +246,7 @@ export class SessionManager extends Context.Service<
                 })
               );
 
-              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings))), (exit) =>
+              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings, applicationReducerBindings))), (exit) =>
                 Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
               );
 
