@@ -181,14 +181,14 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
 
       expect(firstResponse?.status()).toBe(200);
 
-      // Keep the exact original HTML and bootstrap Session ID. Serving this
-      // same document in another Window emulates the browser's Duplicate Tab.
-      duplicatedDocumentHtml = await firstResponse!.text();
-      const bootstrap = readBootstrap(duplicatedDocumentHtml);
-
       await firstPage.getByRole('button').waitFor({ state: 'visible' });
       await firstPage.waitForFunction(() => document.querySelector('button')?.textContent?.trim() === 'Count: 0');
       await vi.waitFor(() => expect(firstSnapshotReceived).toBe(true), { timeout: 10_000 });
+
+      // Capture the document the first Window actually bootstrapped. This is
+      // the browser-visible document state that a duplicated tab must clone.
+      duplicatedDocumentHtml = await firstPage.locator('html').evaluate((element) => `<!DOCTYPE html>${element.outerHTML}`);
+      const bootstrap = readBootstrap(duplicatedDocumentHtml);
 
       await firstPage.getByRole('button').click();
       await waitForCounter(firstPage, 1);
