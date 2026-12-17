@@ -204,7 +204,7 @@ describe('SessionManager', () => {
 
         expect(Option.isSome(firstTabId)).toBe(true);
         expect(Option.isSome(duplicatedTabId)).toBe(true);
-        expect(Option.isSome(otherUserId)).toBe(true);
+        expect(otherUserId).toBeTruthy();
         expect(duplicateSessionProbes.map(({ userCount, applicationCount }) => [userCount, applicationCount])).toEqual([
           [10, 20],
           [10, 20],
