@@ -44,6 +44,23 @@ const UserCounterProbe = ({ index, initialState }: { readonly index: number; rea
   return createElement('span', null, String(count));
 };
 
+const applicationCounts: number[] = [];
+const applicationDispatches: Array<((action: 'increment') => Promise<void>) | undefined> = [];
+
+const ApplicationCounterProbe = ({ index, initialState }: { readonly index: number; readonly initialState: number }) => {
+  const [count, dispatch] = useSyncReducer(
+    (state: number, _action: 'increment') => state + 1,
+    initialState,
+    'application',
+    { id: 'shared-application-counter' }
+  );
+
+  applicationCounts[index] = count;
+  applicationDispatches[index] = dispatch;
+
+  return createElement('span', null, String(count));
+};
+
 const CounterProbe = () => {
   const [count, dispatch] = useSyncReducer(reducer, 0, 'browser');
 
@@ -172,6 +189,57 @@ describe('useSyncReducer', () => {
     );
 
     await expect(Effect.runPromise(program)).resolves.toEqual([1, 2]);
+  });
+
+  it('shares application-scoped reducer state across Sessions and users', async () => {
+    applicationCounts.length = 0;
+    applicationDispatches.length = 0;
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const applicationRegistry = yield* ReducerBindingRegistry.make;
+        const firstSessionRegistry = yield* ReducerBindingRegistry.make;
+        const secondSessionRegistry = yield* ReducerBindingRegistry.make;
+        const firstRenderer = createReactRenderer({
+          reducerBindingRegistry: firstSessionRegistry,
+          applicationReducerBindingRegistry: applicationRegistry,
+          userId: 'user-1',
+        });
+        const secondRenderer = createReactRenderer({
+          reducerBindingRegistry: secondSessionRegistry,
+          applicationReducerBindingRegistry: applicationRegistry,
+          userId: 'user-2',
+        });
+
+        yield* Effect.tryPromise({
+          try: () =>
+            act(() => {
+              firstRenderer.render(createElement(ApplicationCounterProbe, { index: 0, initialState: 7 }));
+              secondRenderer.render(createElement(ApplicationCounterProbe, { index: 1, initialState: 99 }));
+            }),
+          catch: (error) => error,
+        });
+
+        expect(applicationCounts).toEqual([7, 7]);
+
+        const dispatch = applicationDispatches[0];
+        if (dispatch === undefined) {
+          throw new Error('The application-scoped reducer dispatch function was not initialized.');
+        }
+
+        yield* Effect.tryPromise({
+          try: () => act(async () => dispatch('increment')),
+          catch: (error) => error,
+        });
+
+        const result = [...applicationCounts];
+        firstRenderer.unmount();
+        secondRenderer.unmount();
+        return result;
+      })
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toEqual([8, 8]);
   });
 
   it('shares user-scoped reducer state between Sessions of the same user', async () => {
