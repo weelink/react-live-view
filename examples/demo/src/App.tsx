@@ -2,10 +2,9 @@ import { useSyncReducer } from '@react-live-view/runtime';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { TimezoneSelector } from './TimezoneSelector.js';
+import type { TimeZone } from './timeZones.js';
 
 type Workspace = 'overview' | 'projects' | 'activity';
-type TimeZone = 'Europe/Amsterdam' | 'America/New_York' | 'Asia/Tokyo';
-
 type TimeZoneAction = {
   readonly type: 'select';
   readonly timeZone: TimeZone;
