@@ -55,7 +55,7 @@ describe('DocumentHandler connection lifecycle', () => {
         }
       ).sessionId;
 
-      await handler.connectSocket(sessionId, transport.socket);
+      await handler.connectSocket(sessionId, 'document-handler-test-client', transport.socket);
 
       expect(transport.isClosed()).toBe(false);
       await vi.waitFor(() => expect(transport.sent).toHaveLength(1));
@@ -103,7 +103,7 @@ describe('DocumentHandler connection lifecycle', () => {
     const transport = createTestTransport();
 
     try {
-      await handler.connectSocket('unknown-session-id', transport.socket);
+      await handler.connectSocket('unknown-session-id', 'unknown-document-client', transport.socket);
 
       expect(transport.isClosed()).toBe(true);
       expect(transport.sent).toHaveLength(1);
@@ -142,7 +142,7 @@ describe('DocumentHandler connection lifecycle', () => {
       readonly sessionId: string;
     };
 
-    await handler.connectSocket(bootstrapPayload.sessionId, transport.socket);
+    await handler.connectSocket(bootstrapPayload.sessionId, 'document-handler-test-client', transport.socket);
 
     expect(transport.isClosed()).toBe(false);
 
