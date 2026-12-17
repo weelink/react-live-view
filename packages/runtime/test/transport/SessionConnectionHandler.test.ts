@@ -1,4 +1,4 @@
-import { Effect, Exit, Option, Scope } from 'effect';
+import { Deferred, Effect, Exit, Option, Scope } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ClientEventMessage } from '../../src/protocol/MessageSchema.js';
@@ -335,6 +335,53 @@ describe('SessionConnectionHandler', () => {
 
       expect(fakeSession.dispatchEvent).toHaveBeenCalledWith(message, active?.lease);
     } finally {
+      await closeSessionScope(fakeSession.scope);
+    }
+  });
+
+  it('preserves ordered client events while a bounded inbound queue is under pressure', async () => {
+    const fakeSession = await createFakeSession();
+    const transport = createTestTransport();
+    const dispatched: string[] = [];
+    const gate = await Effect.runPromise(Deferred.make<void>());
+    const dispatchSpy = vi.spyOn(fakeSession.session, 'dispatchEvent').mockImplementation((message) =>
+      Effect.gen(function* () {
+        if (dispatched.length === 0) {
+          yield* Deferred.await(gate);
+        }
+        dispatched.push(message.bindingId);
+      })
+    );
+
+    const handler = createSessionConnectionHandler({
+      getSession: () => Effect.succeed(Option.some(fakeSession.session)),
+    });
+
+    try {
+      await Effect.runPromise(handler.connectSocket(sessionId, transport.socket));
+
+      for (let index = 0; index < 100; index += 1) {
+        transport.emitMessage(
+          JSON.stringify({
+            ...createClickMessage(),
+            bindingId: `node-${index}:onClick`,
+          })
+        );
+      }
+
+      await vi.waitFor(() => {
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+      });
+
+      await Effect.runPromise(Deferred.succeed(gate, undefined));
+
+      await vi.waitFor(() => {
+        expect(dispatchSpy).toHaveBeenCalledTimes(100);
+      });
+
+      expect(dispatched).toEqual(Array.from({ length: 100 }, (_, index) => `node-${index}:onClick`));
+    } finally {
+      await Effect.runPromise(Deferred.succeed(gate, undefined));
       await closeSessionScope(fakeSession.scope);
     }
   });

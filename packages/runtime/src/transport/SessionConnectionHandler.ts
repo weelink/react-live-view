@@ -147,13 +147,8 @@ export const createSessionConnectionHandler = <R>(
               let lease: SessionConnectionLease | undefined;
               let closed = false;
 
-              const enqueue = (event: ConnectionEvent): void => {
-                if (closed) {
-                  return;
-                }
-
-                Queue.offerUnsafe(queue, event);
-              };
+              const enqueue = (event: ConnectionEvent): Effect.Effect<void> =>
+                closed ? Effect.void : Effect.map(Queue.offer(queue, event), () => undefined);
 
               const connection: SessionConnection = {
                 send: (message) =>
@@ -166,10 +161,12 @@ export const createSessionConnectionHandler = <R>(
                     yield* adapter.send(encoded.value);
                   }).pipe(
                     Effect.catch((error) =>
-                      Effect.sync(() => {
+                      Effect.gen(function* () {
                         reportError(unwrapSocketError(error));
-                        enqueue({ type: 'close' });
-                        Effect.runFork(adapter.close());
+                        yield* enqueue({ type: 'close' });
+                        yield* adapter.close().pipe(
+                          Effect.catch((closeError) => Effect.sync(() => reportError(closeError)))
+                        );
                       })
                     )
                   ),
@@ -180,7 +177,7 @@ export const createSessionConnectionHandler = <R>(
                       return;
                     }
                     yield* adapter.close();
-                    enqueue({ type: 'close' });
+                    yield* enqueue({ type: 'close' });
                   }).pipe(Effect.catch((error) => Effect.sync(() => reportError(error)))),
               };
 
@@ -454,7 +451,7 @@ const makeSocketConnection = (
   Effect.gen(function* () {
     const reader = yield* socket.reader;
     const writer = yield* socket.writer;
-    const events = yield* Queue.unbounded<ConnectionEvent>();
+    const events = yield* Queue.bounded<ConnectionEvent>(64);
     const outbound = yield* Queue.bounded<{
       readonly frame: string | Socket.CloseEvent;
       readonly written?: Deferred.Deferred<void, Socket.SocketError>;
@@ -464,11 +461,8 @@ const makeSocketConnection = (
     // Every queued write races this signal so a writer failure also releases
     // callers whose frames were still waiting in the outbound queue.
     const writerFailure = yield* Deferred.make<void, Socket.SocketError>();
-    const enqueue = (event: ConnectionEvent): void => {
-      if (!closed) {
-        Queue.offerUnsafe(events, event);
-      }
-    };
+    const enqueue = (event: ConnectionEvent): Effect.Effect<void> =>
+      Effect.map(Queue.offer(events, event), () => undefined);
 
     const writerProgram = Effect.gen(function* () {
       while (true) {
@@ -479,7 +473,7 @@ const makeSocketConnection = (
         );
         if (item.frame instanceof Socket.CloseEvent) {
           closed = true;
-          Queue.offerUnsafe(events, { type: 'close' });
+          yield* enqueue({ type: 'close' });
           return;
         }
       }
@@ -488,7 +482,7 @@ const makeSocketConnection = (
         Effect.gen(function* () {
           closed = true;
           yield* Deferred.fail(writerFailure, error);
-          Queue.offerUnsafe(events, {
+          yield* enqueue({
             type: 'error',
             error:
               unwrapSocketError(error) instanceof Error
@@ -507,20 +501,20 @@ const makeSocketConnection = (
         const frames = yield* reader.pull;
         for (const frame of frames) {
           if (typeof frame !== 'string') {
-            enqueue({ type: 'error', error: new Error('The Live View WebSocket received a binary message.') });
+            yield* enqueue({ type: 'error', error: new Error('The Live View WebSocket received a binary message.') });
             const written = yield* Deferred.make<void, Socket.SocketError>();
             yield* Queue.offer(outbound, { frame: new Socket.CloseEvent(1003, 'Text messages only.'), written });
             yield* Deferred.await(written);
             return;
           }
-          enqueue({ type: 'message', data: frame });
+          yield* enqueue({ type: 'message', data: frame });
         }
       }
     }).pipe(
       Effect.catch((error) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           if (!(Socket.isSocketError(error) && error.reason._tag === 'SocketCloseError')) {
-            enqueue({
+            yield* enqueue({
               type: 'error',
               error:
                 unwrapSocketError(error) instanceof Error
@@ -529,7 +523,7 @@ const makeSocketConnection = (
             });
           }
           closed = true;
-          Queue.offerUnsafe(events, { type: 'close' });
+          yield* enqueue({ type: 'close' });
         })
       )
     );
