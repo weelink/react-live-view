@@ -159,8 +159,8 @@ describe('DocumentHandler connection lifecycle', () => {
     const handler = createDocumentHandler({
       App: CounterApp,
       sessionRetention: {
-        initialConnectionMs: 1_000,
-        disconnectedMs: 1_000,
+        initialConnectionMs: 10_000,
+        disconnectedMs: 10_000,
       },
     });
 
@@ -178,7 +178,7 @@ describe('DocumentHandler connection lifecycle', () => {
       expect(response?.status).toBe(200);
 
       const html = await response!.text();
-      const bootstrapMatch = html.match(/<script id="rlv-bootstrap" type="application\\/json">([\\s\\S]*?)<\\/script>/);
+      const bootstrapMatch = html.match(/<script id="rlv-bootstrap" type="application\/json">([\s\S]*?)<\/script>/);
 
       expect(bootstrapMatch).not.toBeNull();
 
