@@ -58,6 +58,7 @@ Conceptually:
 ```ts
 interface BootstrapPayload {
   protocolVersion: number;
+  sessionId: string;
   hostTree: HostTreeSnapshot;
 }
 ```
