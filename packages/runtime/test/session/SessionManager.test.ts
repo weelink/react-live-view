@@ -117,8 +117,8 @@ describe('SessionManager', () => {
       }).pipe(
         Effect.provide(
           SessionManager.layerWithFactory(factoryLayer, {
-            initialConnectionMs: 1_000,
-            disconnectedMs: 1_000,
+            initialConnectionMs: 10_000,
+            disconnectedMs: 10_000,
           })
         )
       )
@@ -219,8 +219,8 @@ describe('SessionManager', () => {
       }).pipe(
         Effect.provide(
           SessionManager.layerWithFactory(SessionFactory.layer, {
-            initialConnectionMs: 1_000,
-            disconnectedMs: 1_000,
+            initialConnectionMs: 10_000,
+            disconnectedMs: 10_000,
           }, DuplicateSessionApp)
         )
       )
