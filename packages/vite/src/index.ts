@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { TLSSocket } from 'node:tls';
-import { createDocumentHandler, type DocumentHandler } from '@react-live-view/runtime';
+import { createDocumentHandler, type DocumentHandler, type DocumentHandlerOptions } from '@react-live-view/runtime';
 import type { ComponentType } from 'react';
 import type { HtmlTagDescriptor, Plugin, RunnableDevEnvironment, ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
@@ -47,6 +47,13 @@ export interface ReactLiveViewOptions {
    * @defaultValue `/__rlv/ws`
    */
   readonly webSocketPath?: string;
+
+  /**
+   * Resolves the trusted authenticated user identity for each document request.
+   * Return null for an unauthenticated Session. Derive this value from trusted
+   * authentication data; never accept a browser-supplied user ID directly.
+   */
+  readonly resolveUser?: DocumentHandlerOptions['resolveUser'];
 
   /** Receives application, HTTP, WebSocket, and cleanup errors. */
   readonly onError?: (error: unknown) => void;
@@ -132,6 +139,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
 
     return createDocumentHandler({
       App: loaded.default,
+      resolveUser: options.resolveUser,
       onError: reportError,
     });
   };
