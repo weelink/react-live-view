@@ -35,6 +35,16 @@ const initialSnapshot: HostTreeSnapshot = {
               events: [],
               children: [{ id: 'title-text-1', type: 'text', value: 'Test document' }],
             },
+            { id: 'head-space-1', type: 'text', value: '\n  ' },
+            {
+              id: 'stylesheet-1',
+              type: 'element',
+              tagName: 'link',
+              props: { rel: 'stylesheet', href: '/src/styles.css', precedence: 'default' },
+              events: [],
+              children: [],
+            },
+            { id: 'head-space-2', type: 'text', value: '\n  ' },
           ],
         },
         {
@@ -80,6 +90,7 @@ describe('HostTreeView', () => {
 
     const bootstrapScriptContent = bootstrapScript?.textContent ?? '';
     const mainBeforeHydration = document.querySelector('main');
+    const stylesheetBeforeHydration = document.querySelector('head link[rel="stylesheet"]');
     const textBeforeHydration = mainBeforeHydration?.firstChild;
 
     expect(mainBeforeHydration).not.toBeNull();
@@ -99,6 +110,7 @@ describe('HostTreeView', () => {
     });
 
     expect(document.querySelector('main')).toBe(mainBeforeHydration);
+    expect(document.querySelector('head link[rel="stylesheet"]')).toBe(stylesheetBeforeHydration);
     expect(document.getElementById('rlv-bootstrap')).toBe(bootstrapScript);
 
     await act(async () => {
