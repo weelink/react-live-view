@@ -86,6 +86,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
   let upgradeServer: NonNullable<ViteDevServer['httpServer']> | undefined;
   let disposePromise: Promise<void> | undefined;
   let disposed = false;
+  const wrappedServers = new WeakSet<ViteDevServer>();
 
   const clientComponentModuleFiles = new Set<string>();
   const clientComponentExports = new Map<string, Map<string, ClientComponentExport>>();
@@ -500,6 +501,18 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       }
 
       upgradeServer = httpServer;
+
+      // Vite's server.close() is the awaitable shutdown boundary exposed to
+      // callers. Close our WebSocket clients before Vite tears down the HTTP
+      // server so the close handshake can finish while the runtime is alive.
+      if (!wrappedServers.has(server)) {
+        const close = server.close.bind(server);
+        server.close = async () => {
+          await dispose();
+          await close();
+        };
+        wrappedServers.add(server);
+      }
 
       documentHandler = await loadDocumentHandler(server);
       webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
