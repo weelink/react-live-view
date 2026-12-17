@@ -88,6 +88,10 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
     secondPage.on('console', (message) => secondConsoleMessages.push(`${message.type()}: ${message.text()}`));
 
     firstPage.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname !== '/__rlv/ws') {
+        return;
+      }
+
       firstSocketUrls.push(socket.url());
       socket.on('close', () => {
         firstSocketCloseCount += 1;
@@ -105,6 +109,10 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
     });
 
     secondPage.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname !== '/__rlv/ws') {
+        return;
+      }
+
       secondSocketUrls.push(socket.url());
       socket.on('close', () => {
         secondSocketCloseCount += 1;
