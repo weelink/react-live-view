@@ -20,6 +20,7 @@ import {
 } from './ReactRefresh.js';
 import { serverError, serverInfo, serverLifecycle, serverWarn } from './ServerLogger.js';
 import { createWebSocketSocket } from './WebSocketTransport.js';
+import { closeWebSocketServer } from './WebSocketServerLifecycle.js';
 
 const virtualClientModuleId = 'virtual:react-live-view/client';
 const resolvedVirtualClientModuleId = `\0${virtualClientModuleId}`;
@@ -82,6 +83,8 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
 
   let documentHandler: DocumentHandler | undefined;
   let webSocketServer: WebSocketServer | undefined;
+  let upgradeServer: NonNullable<ViteDevServer['httpServer']> | undefined;
+  let disposePromise: Promise<void> | undefined;
   let disposed = false;
 
   const clientComponentModuleFiles = new Set<string>();
@@ -132,35 +135,41 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     });
   };
 
-  const dispose = async (): Promise<void> => {
-    if (disposed) {
-      return;
+  const dispose = (): Promise<void> => {
+    if (disposePromise !== undefined) {
+      return disposePromise;
     }
 
     disposed = true;
     serverLifecycle('Stopping development server integration.');
 
+    upgradeServer?.off('upgrade', handleUpgrade);
+
     const socketServer = webSocketServer;
     webSocketServer = undefined;
-
-    if (socketServer !== undefined) {
-      for (const client of socketServer.clients) {
-        client.close(1001, 'Development server shutting down.');
-      }
-
-      socketServer.close();
-    }
 
     const handler = documentHandler;
     documentHandler = undefined;
 
-    if (handler !== undefined) {
-      try {
-        await handler.dispose();
-      } catch (error) {
-        reportError(error);
+    disposePromise = (async () => {
+      if (socketServer !== undefined) {
+        try {
+          await closeWebSocketServer(socketServer, { onError: reportError });
+        } catch (error) {
+          reportError(error);
+        }
       }
-    }
+
+      if (handler !== undefined) {
+        try {
+          await handler.dispose();
+        } catch (error) {
+          reportError(error);
+        }
+      }
+    })();
+
+    return disposePromise;
   };
 
   const rejectUpgrade = (socket: Duplex, status: number, message: string): void => {
@@ -484,6 +493,8 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       if (httpServer === null) {
         throw new Error('The React Live View Vite plugin requires a regular Vite development server.');
       }
+
+      upgradeServer = httpServer;
 
       documentHandler = await loadDocumentHandler(server);
       webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
