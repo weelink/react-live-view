@@ -10,6 +10,8 @@ const adapter = await createNodeServerAdapter({
   serverEntry: resolve(root, 'dist/server/App.js'),
   clientManifest: resolve(root, 'dist/client/.vite/manifest.json'),
   clientAssetsDir: resolve(root, 'dist/client'),
+  // The demo intentionally represents one shared example account.
+  resolveUser: () => 'demo-user',
   onError(error) {
     console.error('[react-live-view]', error);
   },
