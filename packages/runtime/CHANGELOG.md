@@ -1,5 +1,12 @@
 # @react-live-view/runtime
 
+## 0.0.6
+
+### Patch Changes
+
+- c732d3c: Expose server-side dispatch for registered synchronized reducer bindings.
+- 612dcd6: Bound WebSocket protocol messages and reducer dispatch queues, and release closed browser sockets.
+
 ## 0.0.5
 
 ### Patch Changes

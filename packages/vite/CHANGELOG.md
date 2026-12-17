@@ -1,5 +1,14 @@
 # @react-live-view/vite
 
+## 0.0.6
+
+### Patch Changes
+
+- 612dcd6: Bound WebSocket protocol messages and reducer dispatch queues, and release closed browser sockets.
+- Updated dependencies [c732d3c]
+- Updated dependencies [612dcd6]
+  - @react-live-view/runtime@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes
