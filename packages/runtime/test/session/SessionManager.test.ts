@@ -99,9 +99,17 @@ describe('SessionManager', () => {
 
         yield* manager.render(documentId);
 
-        const firstTabId = yield* manager.resolveClientSession(documentId, 'tab-one');
-        const duplicatedTabId = yield* manager.resolveClientSession(documentId, 'tab-two');
-        const duplicatedTabReconnectId = yield* manager.resolveClientSession(documentId, 'tab-two');
+        const firstTabResult = yield* manager.resolveClientSession(documentId, 'tab-one');
+        const duplicatedTabResult = yield* manager.resolveClientSession(documentId, 'tab-two');
+        const duplicatedTabReconnectResult = yield* manager.resolveClientSession(documentId, 'tab-two');
+
+        if (Option.isNone(firstTabResult) || Option.isNone(duplicatedTabResult) || Option.isNone(duplicatedTabReconnectResult)) {
+          return yield* Effect.fail(new Error('A browser runtime did not resolve to an active Session.'));
+        }
+
+        const firstTabId = firstTabResult.value;
+        const duplicatedTabId = duplicatedTabResult.value;
+        const duplicatedTabReconnectId = duplicatedTabReconnectResult.value;
 
         const firstTab = yield* manager.get(firstTabId);
         const duplicatedTab = yield* manager.get(duplicatedTabId);
