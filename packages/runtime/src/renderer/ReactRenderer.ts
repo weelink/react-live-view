@@ -1,6 +1,8 @@
 import { createElement, type ReactNode } from 'react';
 import ReactReconciler from 'react-reconciler';
 import type { RemoteEventPayload } from '../protocol/RemoteEventSchema.js';
+import type { ReducerBindingRegistryService } from '../sync-reducer/ReducerBindingRegistry.js';
+import { SyncReducerRuntimeContext } from '../sync-reducer/SyncReducerRuntimeContext.js';
 import type { SyncBindingCommit } from '../sync-state/SyncBinding.js';
 import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
@@ -45,6 +47,9 @@ export interface ReactRendererOptions {
 
   /** The Session-owned registry for synchronized state bindings. */
   readonly syncBindingRegistry?: SyncBindingRegistryService;
+
+  /** The Session-owned registry for browser-scoped reducer bindings. */
+  readonly reducerBindingRegistry?: ReducerBindingRegistryService;
 
   /** Receives synchronized state changes after a successful React commit. */
   readonly onSyncStateCommit?: (commit: SyncBindingCommit<unknown>) => void;
@@ -161,11 +166,29 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
           onError: options.onError,
         };
 
+  const reducerBindingRuntime =
+    options.reducerBindingRegistry === undefined
+      ? undefined
+      : { registry: options.reducerBindingRegistry };
+
   const render = (element: ReactNode): void => {
-    const renderedElement =
-      syncBindingRuntime === undefined
-        ? element
-        : createElement(SyncBindingRuntimeContext.Provider, { value: syncBindingRuntime }, element);
+    let renderedElement = element;
+
+    if (syncBindingRuntime !== undefined) {
+      renderedElement = createElement(
+        SyncBindingRuntimeContext.Provider,
+        { value: syncBindingRuntime },
+        renderedElement
+      );
+    }
+
+    if (reducerBindingRuntime !== undefined) {
+      renderedElement = createElement(
+        SyncReducerRuntimeContext.Provider,
+        { value: reducerBindingRuntime },
+        renderedElement
+      );
+    }
 
     reconciler.updateContainerSync(renderedElement, root, null, null);
     reconciler.flushSyncWork();

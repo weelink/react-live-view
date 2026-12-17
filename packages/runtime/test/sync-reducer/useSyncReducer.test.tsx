@@ -1,0 +1,177 @@
+import { Effect } from 'effect';
+import { Component, act, createElement, type ReactNode } from 'react';
+import { describe, expect, it } from 'vitest';
+
+import { createReactRenderer } from '../../src/renderer/ReactRenderer.js';
+import { ReducerBindingRegistry } from '../../src/sync-reducer/ReducerBindingRegistry.js';
+import { useSyncReducer } from '../../src/sync-reducer/useSyncReducer.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let currentCount: number | undefined;
+let dispatchCount: ((action: 'increment' | 'fail') => Promise<void>) | undefined;
+let boundaryError: Error | undefined;
+const pairValues: number[] = [];
+
+const reducer = (state: number, action: 'increment' | 'fail'): number => {
+  if (action === 'fail') {
+    throw new Error('Reducer failed.');
+  }
+
+  return state + 1;
+};
+
+const PairProbe = () => {
+  const [first] = useSyncReducer((state: number) => state + 1, 1, 'browser');
+  const [second] = useSyncReducer((state: number) => state + 1, 2, 'browser');
+  pairValues.splice(0, pairValues.length, first, second);
+  return createElement('span', null, pairValues.join(','));
+};
+
+const CounterProbe = () => {
+  const [count, dispatch] = useSyncReducer(reducer, 0, 'browser');
+
+  currentCount = count;
+  dispatchCount = dispatch;
+
+  return createElement('span', null, String(count));
+};
+
+class ErrorBoundary extends Component<
+  { readonly children: ReactNode },
+  { readonly hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error): void {
+    boundaryError = error;
+  }
+
+  override render(): ReactNode {
+    return this.state.hasError ? null : this.props.children;
+  }
+}
+
+describe('useSyncReducer', () => {
+  it('updates React state after asynchronous dispatches', async () => {
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* ReducerBindingRegistry.make;
+        const renderer = createReactRenderer({ reducerBindingRegistry: registry });
+
+        yield* Effect.tryPromise({
+          try: () => act(async () => renderer.render(createElement(CounterProbe))),
+          catch: (error) => error,
+        });
+
+        if (dispatchCount === undefined) {
+          throw new Error('The reducer dispatch function was not initialized.');
+        }
+
+        yield* Effect.tryPromise({
+          try: () =>
+            act(async () => {
+              await dispatchCount!('increment');
+              await dispatchCount!('increment');
+            }),
+          catch: (error) => error,
+        });
+
+        const result = currentCount;
+        renderer.unmount();
+        return result;
+      })
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toBe(2);
+  });
+
+  it('keeps state unchanged after reducer errors and continues processing', async () => {
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* ReducerBindingRegistry.make;
+        const renderer = createReactRenderer({ reducerBindingRegistry: registry });
+
+        yield* Effect.tryPromise({
+          try: () => act(async () => renderer.render(createElement(CounterProbe))),
+          catch: (error) => error,
+        });
+
+        const dispatch = dispatchCount;
+        if (dispatch === undefined) {
+          throw new Error('The reducer dispatch function was not initialized.');
+        }
+
+        let dispatchError: unknown;
+        yield* Effect.tryPromise({
+          try: () =>
+            act(async () => {
+              try {
+                await dispatch('fail');
+              } catch (error) {
+                dispatchError = error;
+              }
+            }),
+          catch: (error) => error,
+        });
+
+        expect(dispatchError).toEqual(expect.objectContaining({ message: 'Reducer failed.' }));
+        expect(currentCount).toBe(0);
+
+        yield* Effect.tryPromise({
+          try: () => act(async () => dispatch('increment')),
+          catch: (error) => error,
+        });
+
+        const result = currentCount;
+        renderer.unmount();
+        return result;
+      })
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toBe(1);
+  });
+
+  it('creates independent state for separate hook instances', async () => {
+    pairValues.length = 0;
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* ReducerBindingRegistry.make;
+        const renderer = createReactRenderer({ reducerBindingRegistry: registry });
+
+        yield* Effect.tryPromise({
+          try: () => act(async () => renderer.render(createElement(PairProbe))),
+          catch: (error) => error,
+        });
+
+        const result = [...pairValues];
+        renderer.unmount();
+        return result;
+      })
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toEqual([1, 2]);
+  });
+
+  it('throws when used without a reducer runtime context', () => {
+    boundaryError = undefined;
+    const renderer = createReactRenderer();
+
+    act(() => {
+      renderer.render(createElement(ErrorBoundary, null, createElement(CounterProbe)));
+    });
+
+    expect(boundaryError).toEqual(
+      expect.objectContaining({
+        message: 'useSyncReducer must be used within a reducer runtime context.',
+      })
+    );
+
+    renderer.unmount();
+  });
+});

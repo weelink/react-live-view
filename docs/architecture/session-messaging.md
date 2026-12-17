@@ -99,19 +99,28 @@ The user identity is derived from trusted server-side authentication context. Ap
 
 Every `useSyncReducer` hook instance represents its own state binding, just as every `useReducer` call does. Two calls in the same component tree are independent even when they use the same reducer and initial state. For example, two rendered `Counter` instances have two independent counters. A corresponding hook instance in another Session resolves to the same shared binding when the selected range is `user` or `application`.
 
-Binding identity must be reproducible for corresponding hook instances in independent server-side React roots. The current `useSyncState` implementation does not provide automatic cross-Session identity: it generates a random UUID when no explicit ID is supplied, and each Session owns a separate binding registry. We can reuse its binding ID type, store, registry and React subscription/lifecycle integration, but not its default UUID generation.
+The first implementation uses explicit identity for bindings shared beyond one browser Session. It does not attempt to infer that two hooks in independent React trees represent the same logical state.
 
-A focused test with the current renderer confirms that `useId()` returns matching IDs for equivalent component trees rendered in two independent roots, while distinct sibling component instances receive distinct IDs. All server renderer roots currently use the same React `identifierPrefix`, which is necessary for this result.
+The proposed TypeScript API makes this distinction explicit:
 
-This makes React's `useId()` a candidate for automatic reducer-binding identity only when corresponding component trees remain structurally equivalent. The synchronization range determines the namespace in which that tree-derived identity would be resolved:
+```tsx
+// Automatically identified within the current Session.
+const [localCount, dispatchLocal] = useSyncReducer(reducer, 0, 'browser');
 
-- `browser`: Session identity + `useId()`;
-- `user`: authenticated user identity + `useId()`;
-- `application`: application identity + `useId()`.
+// Explicit identity is required across Sessions.
+const [userCount, dispatchUser] = useSyncReducer(reducer, 0, 'user', {
+  id: 'dashboard:counter',
+});
+const [globalCount, dispatchGlobal] = useSyncReducer(reducer, 0, 'application', {
+  id: 'dashboard:counter',
+});
+```
 
-Follow-up tests expose an important limitation. When a root reorders keyed siblings, React preserves each mounted component's existing `useId()` value with that keyed instance. A second root mounted directly in the new order assigns IDs according to its own initial tree positions, so the IDs associated with the same keys differ. The same divergence occurs when a keyed sibling is conditionally inserted before an already-mounted component: the existing instance keeps its original ID, while a fresh root mounting the expanded tree from the start assigns a different ID to that component.
+The `browser` range generates a unique binding ID automatically and accepts no options. The `user` and `application` ranges require an options object with a non-optional `id: string`; TypeScript rejects calls that omit it. The ID must be stable across Sessions that are intended to share the same logical reducer state. Repeated component instances that need independent shared state must use different IDs, typically derived from a stable domain identifier.
 
-This means `useId()` only aligns corresponding hook instances when their tree positions and mount histories are compatible across Sessions. Keys do not make `useId()` an application-level identity: keyed component identity can survive reordering within one root without producing the same ID in a separately mounted root. Conditional branches and other Session-specific tree differences can similarly break correspondence. Keep `useId()` as a candidate only if the framework explicitly requires equivalent component trees across Sessions; otherwise a different stable identity strategy is needed.
+Each execution context owns a separate reducer-binding registry. The context itself supplies the namespace: a browser Session registry, a registry for one authenticated user, or the application registry. The same textual ID in two different contexts therefore identifies two independent bindings. The ID is an application-level state identity, not an authorization or security boundary.
+
+The registry initializes a binding on first registration. Later registrations of the same ID reuse its current state and the original reducer; their initial state is ignored. Developers must keep the reducer and action/state contract compatible for all registrations using the same ID.
 
 ### Execution contexts
 
@@ -288,7 +297,7 @@ Transport write backpressure remains isolated to the Session's connection sender
 ## Implementation sequence
 
 1. Preserve and test the existing boundary: one independent server-side React root, Fiber tree, Host Tree and browser connection per tab.
-2. Reuse the existing `useSyncState` binding store, registry and lifecycle integration; establish whether `useId()` is sufficient under the framework's Session-tree constraints, and define another stable identity strategy if corresponding trees may differ.
+2. Introduce a reducer-specific binding and context-owned registry; use generated IDs for `browser` and require explicit IDs for `user` and `application`.
 3. Define the synchronization-range namespaces (`browser`, `user`, `application`) and derive user/application identity from trusted server context.
 4. Implement the shared execution contexts and their serialized action processing, keeping reducer bindings independent within each context.
 5. Define initialization, reducer-contract expectations, dispatch Promise semantics, failure propagation and lifecycle integration with existing WebSocket/Session resources.

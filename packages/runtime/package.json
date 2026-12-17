@@ -44,7 +44,7 @@
     "prepack": "pnpm run build",
     "build": "node ./build.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/sync-reducer/tsconfig.json"
   },
   "peerDependencies": {
     "react": "^19.3.0",
