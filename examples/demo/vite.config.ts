@@ -6,6 +6,9 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom'],
   },
+  optimizeDeps: {
+    exclude: ['react-hook-form'],
+  },
   ssr: {
     external: ['@react-live-view/runtime'],
   },
