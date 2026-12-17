@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from 'effect';
+import { Context, Effect, Exit, Fiber, Layer, Option, Ref, Scope, Semaphore } from 'effect';
 import { type ComponentType, createElement } from 'react';
 import { ReducerBindingRegistry } from '../sync-reducer/ReducerBindingRegistry.js';
 import type { DispatchSyncReducerOptions } from '../sync-reducer/SyncReducerTypes.js';
@@ -167,7 +167,7 @@ export class SessionManager extends Context.Service<
         const factory = yield* SessionFactory;
         const sessions = yield* Ref.make(new Map<SessionId, ManagedSession>());
         const clientSessionGroups = yield* Ref.make(new Map<SessionId, ClientSessionGroup>());
-        const clientSessionSemaphore = yield* Effect.makeSemaphore(1);
+        const clientSessionSemaphore = yield* Semaphore.make(1);
         const currentApp = yield* Ref.make(initialApp);
         // User bindings are namespaced by trusted identity; application bindings
         // use a separate registry shared by every Session in this handler.
