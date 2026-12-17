@@ -201,7 +201,7 @@ describe('SessionManager', () => {
         ]);
 
         const firstTab = duplicateSessionProbes[0]!;
-        await Effect.tryPromise({
+        yield* Effect.tryPromise({
           try: async () => {
             await act(async () => {
               await firstTab.dispatchUser('increment');
