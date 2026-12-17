@@ -488,6 +488,11 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     },
 
     async configureServer(server) {
+      // Vite can reuse this plugin instance after a dev-server restart.
+      disposed = false;
+      disposePromise = undefined;
+      upgradeServer = undefined;
+
       const httpServer = server.httpServer;
 
       if (httpServer === null) {
