@@ -164,7 +164,9 @@ export const createSessionConnectionHandler = <R>(
                       Effect.gen(function* () {
                         reportError(unwrapSocketError(error));
                         yield* enqueue({ type: 'close' });
-                        yield* adapter.close();
+                        yield* adapter.close().pipe(
+                          Effect.catch((closeError) => Effect.sync(() => reportError(closeError)))
+                        );
                       })
                     )
                   ),
