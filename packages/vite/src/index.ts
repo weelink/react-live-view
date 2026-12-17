@@ -20,6 +20,7 @@ import {
 } from './ReactRefresh.js';
 import { serverError, serverInfo, serverLifecycle, serverWarn } from './ServerLogger.js';
 import { createWebSocketSocket } from './WebSocketTransport.js';
+import { closeWebSocketServer } from './WebSocketServerLifecycle.js';
 
 const virtualClientModuleId = 'virtual:react-live-view/client';
 const resolvedVirtualClientModuleId = `\0${virtualClientModuleId}`;
@@ -82,7 +83,10 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
 
   let documentHandler: DocumentHandler | undefined;
   let webSocketServer: WebSocketServer | undefined;
+  let upgradeServer: NonNullable<ViteDevServer['httpServer']> | undefined;
+  let disposePromise: Promise<void> | undefined;
   let disposed = false;
+  const wrappedServers = new WeakSet<ViteDevServer>();
 
   const clientComponentModuleFiles = new Set<string>();
   const clientComponentExports = new Map<string, Map<string, ClientComponentExport>>();
@@ -132,35 +136,41 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     });
   };
 
-  const dispose = async (): Promise<void> => {
-    if (disposed) {
-      return;
+  const dispose = (): Promise<void> => {
+    if (disposePromise !== undefined) {
+      return disposePromise;
     }
 
     disposed = true;
     serverLifecycle('Stopping development server integration.');
 
+    upgradeServer?.off('upgrade', handleUpgrade);
+
     const socketServer = webSocketServer;
     webSocketServer = undefined;
-
-    if (socketServer !== undefined) {
-      for (const client of socketServer.clients) {
-        client.close(1001, 'Development server shutting down.');
-      }
-
-      socketServer.close();
-    }
 
     const handler = documentHandler;
     documentHandler = undefined;
 
-    if (handler !== undefined) {
-      try {
-        await handler.dispose();
-      } catch (error) {
-        reportError(error);
+    disposePromise = (async () => {
+      if (socketServer !== undefined) {
+        try {
+          await closeWebSocketServer(socketServer, { onError: reportError });
+        } catch (error) {
+          reportError(error);
+        }
       }
-    }
+
+      if (handler !== undefined) {
+        try {
+          await handler.dispose();
+        } catch (error) {
+          reportError(error);
+        }
+      }
+    })();
+
+    return disposePromise;
   };
 
   const rejectUpgrade = (socket: Duplex, status: number, message: string): void => {
@@ -479,10 +489,29 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     },
 
     async configureServer(server) {
+      // Vite can reuse this plugin instance after a dev-server restart.
+      disposed = false;
+      disposePromise = undefined;
+      upgradeServer = undefined;
+
       const httpServer = server.httpServer;
 
       if (httpServer === null) {
         throw new Error('The React Live View Vite plugin requires a regular Vite development server.');
+      }
+
+      upgradeServer = httpServer;
+
+      // Vite's server.close() is the awaitable shutdown boundary exposed to
+      // callers. Close our WebSocket clients before Vite tears down the HTTP
+      // server so the close handshake can finish while the runtime is alive.
+      if (!wrappedServers.has(server)) {
+        const close = server.close.bind(server);
+        server.close = async () => {
+          await dispose();
+          await close();
+        };
+        wrappedServers.add(server);
       }
 
       documentHandler = await loadDocumentHandler(server);
@@ -610,8 +639,14 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
       },
     },
 
+    async closeServer() {
+      // Vite awaits this hook when its development server is closing. The
+      // HTTP server's close event may already have started the same cleanup.
+      await dispose();
+    },
+
     async closeBundle() {
-      if (documentHandler !== undefined || webSocketServer !== undefined) {
+      if (disposePromise !== undefined || documentHandler !== undefined || webSocketServer !== undefined) {
         await dispose();
       }
     },
