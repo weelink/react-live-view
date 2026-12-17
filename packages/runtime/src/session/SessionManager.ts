@@ -473,6 +473,7 @@ export class SessionManager extends Context.Service<
                 next.set(id, {
                   session: managed.session,
                   scope: managed.scope,
+                  userId: managed.userId,
                   generation: managed.generation + 1,
                   connectionToken: token,
                 });
@@ -511,6 +512,7 @@ export class SessionManager extends Context.Service<
                 next.set(id, {
                   session: managed.session,
                   scope: managed.scope,
+                  userId: managed.userId,
                   generation,
                 });
 
