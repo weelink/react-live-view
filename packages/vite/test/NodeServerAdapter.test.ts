@@ -198,7 +198,7 @@ describe('Node production server adapter', () => {
       const document = new JSDOM(html).window.document;
 
       expect(document.title).toBe('Client component integration test');
-      expect(document.querySelector('p')?.textContent).toBe('User: anonymous');
+      expect(document.querySelector('p')?.textContent).toBe('User: node-adapter-test-user');
       expect(document.getElementById('rlv-bootstrap')).not.toBeNull();
 
       const clientScript = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
