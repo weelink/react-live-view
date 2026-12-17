@@ -206,7 +206,7 @@ The adapter:
 
 Requests not handled by the adapter are left to the host application. This allows other routes and middleware to coexist with React Live View.
 
-The host application remains responsible for starting and closing the HTTP server. Dispose the adapter as part of application shutdown.
+The host application remains responsible for starting and closing the HTTP server. Dispose the adapter as part of application shutdown. Use `resolveUser` to return a stable ID from your trusted authentication session when using user-scoped synchronized reducers; return `null` for anonymous Sessions. Do not trust a user ID supplied directly by the browser.
 
 ### Adapter options
 
@@ -232,6 +232,7 @@ The `reactLiveView` plugin accepts the following options:
 | --------------- | -------------------------- | ----------- | --------------------------------------------------------- |
 | `entry`         | `string`                   | Required    | Application entry module, relative to the Vite root.      |
 | `webSocketPath` | `string`                   | `/__rlv/ws` | WebSocket endpoint used by browser Sessions.              |
+| `resolveUser`   | `DocumentHandlerOptions['resolveUser']` | — | Resolves a trusted authenticated user ID for each document request. |
 | `onError`       | `(error: unknown) => void` | —           | Receives application, HTTP, WebSocket and cleanup errors. |
 
 ## Browser runtime
