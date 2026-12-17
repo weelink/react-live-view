@@ -1,8 +1,9 @@
 import { Context, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from 'effect';
 import { type ComponentType, createElement } from 'react';
-
-import type { Session } from './Session.js';
 import { ReducerBindingRegistry } from '../sync-reducer/ReducerBindingRegistry.js';
+import type { DispatchSyncReducerOptions } from '../sync-reducer/SyncReducerTypes.js';
+import { makeSyncBindingId } from '../sync-state/SyncBindingId.js';
+import type { Session } from './Session.js';
 import { SessionFactory } from './SessionFactory.js';
 import type { SessionId } from './SessionId.js';
 import { makeSessionId } from './SessionId.js';
@@ -109,6 +110,7 @@ export class SessionManager extends Context.Service<
      * @param id The identifier of the session to close.
      */
     readonly close: (id: SessionId) => Effect.Effect<void>;
+    readonly dispatchReducer: <Action>(options: DispatchSyncReducerOptions<Action>) => Effect.Effect<void, unknown>;
   }
 >()('@react-live-view/runtime/SessionManager') {
   /**
@@ -245,8 +247,11 @@ export class SessionManager extends Context.Service<
                 })
               );
 
-              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings, applicationReducerBindings))), (exit) =>
-                Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
+              const session = yield* Effect.onExit(
+                restore(
+                  Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings, applicationReducerBindings))
+                ),
+                (exit) => (Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void)
               );
 
               const registered = yield* Ref.modify(sessions, (current) => {
@@ -297,6 +302,22 @@ export class SessionManager extends Context.Service<
           });
 
         const updateApp = (App: ComponentType) => Ref.set(currentApp, App);
+
+        const dispatchReducer = (options: DispatchSyncReducerOptions<unknown>): Effect.Effect<void, unknown> => {
+          if (options.range === 'user') {
+            if (options.userId.length === 0) {
+              return Effect.fail(new Error('A non-empty userId is required.'));
+            }
+            return userReducerBindings.dispatch(
+              makeSyncBindingId(JSON.stringify(['user', options.userId, options.id])),
+              options.action
+            );
+          }
+          return applicationReducerBindings.dispatch(
+            makeSyncBindingId(JSON.stringify(['application', options.id])),
+            options.action
+          );
+        };
 
         const connect = (id: SessionId, token: object) =>
           Effect.uninterruptible(
@@ -363,7 +384,7 @@ export class SessionManager extends Context.Service<
             })
           );
 
-        return SessionManager.of({ create, get, render, updateApp, connect, disconnect, close });
+        return SessionManager.of({ create, get, render, updateApp, connect, disconnect, close, dispatchReducer });
       })
     ).pipe(Layer.provide(factoryLayer));
 
