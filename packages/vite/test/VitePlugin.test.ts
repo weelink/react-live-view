@@ -201,6 +201,7 @@ describe('React Live View Vite plugin', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
+      ssr: { external: ['@react-live-view/runtime'] },
       plugins: [
         reactLiveView({
           entry: './App.tsx',
