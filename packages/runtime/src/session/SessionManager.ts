@@ -133,10 +133,10 @@ export class SessionManager extends Context.Service<
         const factory = yield* SessionFactory;
         const sessions = yield* Ref.make(new Map<SessionId, ManagedSession>());
         const currentApp = yield* Ref.make(initialApp);
-        // One application-owned registry is namespaced by trusted user ID in
-        // the hook. This keeps corresponding bindings shared across Sessions
-        // without sharing state between different users.
+        // User bindings are namespaced by trusted identity; application bindings
+        // use a separate registry shared by every Session in this handler.
         const userReducerBindings = yield* ReducerBindingRegistry.make;
+        const applicationReducerBindings = yield* ReducerBindingRegistry.make;
 
         const initialConnectionMs = retention.initialConnectionMs ?? 30_000;
         const disconnectedMs = retention.disconnectedMs ?? 30_000;
@@ -245,7 +245,7 @@ export class SessionManager extends Context.Service<
                 })
               );
 
-              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings))), (exit) =>
+              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings, applicationReducerBindings))), (exit) =>
                 Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
               );
 

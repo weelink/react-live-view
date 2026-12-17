@@ -170,6 +170,48 @@ When no ID is provided, the runtime generates a unique identifier for that hook.
 
 The setter accepts either a value or an updater function, following React's `useState` conventions.
 
+## Synchronized reducers
+
+The runtime exports `useSyncReducer` for reducer state owned by a browser Session, an authenticated user, or the application.
+
+```tsx
+import { useSyncReducer } from '@react-live-view/runtime';
+
+function SharedCounter() {
+  const [count, dispatch] = useSyncReducer(
+    (state: number, action: { type: 'increment' }) =>
+      action.type === 'increment' ? state + 1 : state,
+    0,
+    'application',
+    { id: 'shared-counter' }
+  );
+
+  return (
+    <button onClick={() => void dispatch({ type: 'increment' })}>
+      Count: {count}
+    </button>
+  );
+}
+```
+
+The synchronization range determines which Sessions share a reducer binding:
+
+- `browser`: one independent binding per Session. React generates its identity; no options are needed.
+- `user`: one binding shared by Sessions with the same trusted user identity. Requires `{ id }` and a configured `resolveUser` document-handler option.
+- `application`: one binding shared by all Sessions created by the same document handler, regardless of user. Requires `{ id }`.
+
+User and application bindings are initialized by the first Session that registers the ID. Later Sessions attach to the existing state; their `initialState` is ignored. IDs are independent per range and user namespace.
+
+Reducer actions are processed serially within their owning execution context. Application-scoped reducers share one application queue; user-scoped reducers have one queue per user. Reducers must be synchronous and pure, and corresponding hook instances must agree on reducer behavior and action/state shapes.
+
+Dispatch is asynchronous and resolves after the owning reducer commits the new state:
+
+```tsx
+await dispatch({ type: 'increment' });
+```
+
+The runtime keeps these bindings in memory for the lifetime of the document handler. It does not persist state across process restarts. Applications remain responsible for authorization, validation, side effects, and persistence.
+
 ## Renderer API
 
 For lower-level integrations, the package also exports `createReactRenderer`.

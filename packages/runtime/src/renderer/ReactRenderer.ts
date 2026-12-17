@@ -54,6 +54,9 @@ export interface ReactRendererOptions {
   /** The application-owned registry for user-scoped reducer bindings. */
   readonly userReducerBindingRegistry?: ReducerBindingRegistryService;
 
+  /** The application-owned registry for application-scoped reducer bindings. */
+  readonly applicationReducerBindingRegistry?: ReducerBindingRegistryService;
+
   /** The trusted authenticated user identity associated with this Session. */
   readonly userId?: string | null;
 
@@ -178,6 +181,7 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
       : {
           registry: options.reducerBindingRegistry,
           userRegistry: options.userReducerBindingRegistry,
+          applicationRegistry: options.applicationReducerBindingRegistry,
           userId: options.userId,
         };
 
