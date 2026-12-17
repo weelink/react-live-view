@@ -70,7 +70,10 @@ export class SessionManager extends Context.Service<
      * @param documentId The bootstrap Session ID embedded in the document.
      * @param clientId A browser-runtime identifier retained across reconnects.
      */
-    readonly resolveClientSession: (documentId: SessionId, clientId: string) => Effect.Effect<Option.Option<SessionId>, unknown>;
+    readonly resolveClientSession: (
+      documentId: SessionId,
+      clientId: string
+    ) => Effect.Effect<Option.Option<SessionId>, unknown>;
 
     /**
      * Looks up an active session by its identifier.
