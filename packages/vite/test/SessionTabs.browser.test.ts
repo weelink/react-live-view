@@ -75,12 +75,17 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
     const secondSocketUrls: string[] = [];
     const firstPageErrors: Error[] = [];
     const secondPageErrors: Error[] = [];
+    const secondConsoleMessages: string[] = [];
+    const secondSocketErrors: string[] = [];
+    const secondSocketFrames: string[] = [];
     let firstSnapshotReceived = false;
     let secondSnapshotReceived = false;
     let firstSocketCloseCount = 0;
+    let secondSocketCloseCount = 0;
 
     firstPage.on('pageerror', (error) => firstPageErrors.push(error));
     secondPage.on('pageerror', (error) => secondPageErrors.push(error));
+    secondPage.on('console', (message) => secondConsoleMessages.push(`${message.type()}: ${message.text()}`));
 
     firstPage.on('websocket', (socket) => {
       firstSocketUrls.push(socket.url());
@@ -101,9 +106,18 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
 
     secondPage.on('websocket', (socket) => {
       secondSocketUrls.push(socket.url());
+      socket.on('close', () => {
+        secondSocketCloseCount += 1;
+      });
+      socket.on('socketerror', (error) => {
+        secondSocketErrors.push(String(error));
+      });
       socket.on('framereceived', (frame) => {
+        const payload = String(frame.payload);
+        secondSocketFrames.push(payload);
+
         try {
-          const message = JSON.parse(String(frame.payload)) as { readonly type?: string };
+          const message = JSON.parse(payload) as { readonly type?: string };
           if (message.type === 'host-tree-snapshot') {
             secondSnapshotReceived = true;
           }
@@ -149,10 +163,25 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       expect(secondResponse?.status()).toBe(200);
       await secondPage.getByRole('button').waitFor({ state: 'visible' });
       await secondPage.waitForFunction(() => document.querySelector('button')?.textContent?.trim() === 'Count: 0');
-      await vi.waitFor(() => expect(secondSnapshotReceived).toBe(true), { timeout: 10_000 });
-
       await vi.waitFor(() => expect(firstSocketUrls.length).toBe(1), { timeout: 10_000 });
       await vi.waitFor(() => expect(secondSocketUrls.length).toBe(1), { timeout: 10_000 });
+
+      try {
+        await vi.waitFor(() => expect(secondSnapshotReceived).toBe(true), { timeout: 10_000 });
+      } catch (error) {
+        throw new Error(
+          [
+            'The duplicated browser runtime did not receive a Host Tree snapshot.',
+            `WebSocket URLs: ${JSON.stringify(secondSocketUrls)}`,
+            `Received frames: ${JSON.stringify(secondSocketFrames)}`,
+            `Socket errors: ${JSON.stringify(secondSocketErrors)}`,
+            `Socket close count: ${secondSocketCloseCount}`,
+            `Browser console: ${JSON.stringify(secondConsoleMessages)}`,
+            `Page errors: ${JSON.stringify(secondPageErrors.map((pageError) => pageError.message))}`,
+          ].join('\\n'),
+          { cause: error }
+        );
+      }
 
       const firstUrl = new URL(firstSocketUrls[0]!);
       const secondUrl = new URL(secondSocketUrls[0]!);
