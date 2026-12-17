@@ -2,6 +2,7 @@ import { Context, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from 'effect'
 import { type ComponentType, createElement } from 'react';
 
 import type { Session } from './Session.js';
+import { ReducerBindingRegistry } from '../sync-reducer/ReducerBindingRegistry.js';
 import { SessionFactory } from './SessionFactory.js';
 import type { SessionId } from './SessionId.js';
 import { makeSessionId } from './SessionId.js';
@@ -49,7 +50,7 @@ export class SessionManager extends Context.Service<
      *
      * @returns The identifier of the initialized session.
      */
-    readonly create: () => Effect.Effect<SessionId, unknown>;
+    readonly create: (userId?: string | null) => Effect.Effect<SessionId, unknown>;
 
     /**
      * Looks up an active session by its identifier.
@@ -132,6 +133,10 @@ export class SessionManager extends Context.Service<
         const factory = yield* SessionFactory;
         const sessions = yield* Ref.make(new Map<SessionId, ManagedSession>());
         const currentApp = yield* Ref.make(initialApp);
+        // One application-owned registry is namespaced by trusted user ID in
+        // the hook. This keeps corresponding bindings shared across Sessions
+        // without sharing state between different users.
+        const userReducerBindings = yield* ReducerBindingRegistry.make;
 
         const initialConnectionMs = retention.initialConnectionMs ?? 30_000;
         const disconnectedMs = retention.disconnectedMs ?? 30_000;
@@ -221,7 +226,7 @@ export class SessionManager extends Context.Service<
             })
           );
 
-        const create = () =>
+        const create = (userId: string | null = null) =>
           Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               const id = makeSessionId();
@@ -240,7 +245,7 @@ export class SessionManager extends Context.Service<
                 })
               );
 
-              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id))), (exit) =>
+              const session = yield* Effect.onExit(restore(Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings))), (exit) =>
                 Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void
               );
 

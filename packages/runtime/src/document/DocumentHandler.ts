@@ -43,6 +43,13 @@ export interface DocumentHandlerOptions {
   readonly sessionRetention?: SessionRetentionOptions;
 
   /**
+   * Resolves the trusted authenticated user identity for each document
+   * request. Return null for an unauthenticated Session. The returned ID is
+   * never accepted from browser-controlled data.
+   */
+  readonly resolveUser?: (request: Request) => Promise<string | null> | string | null;
+
+  /**
    * Called when document rendering, React rendering, event handling,
    * transport delivery, connection handling, or Session cleanup fails.
    *
@@ -182,7 +189,19 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
 
     const program = Effect.gen(function* () {
       const manager = yield* SessionManager;
-      const sessionId = yield* manager.create();
+      const userId =
+        options.resolveUser === undefined
+          ? null
+          : yield* Effect.tryPromise({
+              try: () => Promise.resolve(options.resolveUser!(request)),
+              catch: (error) => error,
+            });
+
+      if (userId !== null && (typeof userId !== 'string' || userId.length === 0)) {
+        return yield* Effect.fail(new Error('resolveUser must return a non-empty string or null.'));
+      }
+
+      const sessionId = yield* manager.create(userId);
 
       return yield* Effect.onExit(
         Effect.gen(function* () {

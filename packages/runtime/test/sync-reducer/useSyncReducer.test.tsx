@@ -12,6 +12,8 @@ let currentCount: number | undefined;
 let dispatchCount: ((action: 'increment' | 'fail') => Promise<void>) | undefined;
 let boundaryError: Error | undefined;
 const pairValues: number[] = [];
+const userCounts: number[] = [];
+const userDispatches: Array<((action: 'increment') => Promise<void>) | undefined> = [];
 
 const reducer = (state: number, action: 'increment' | 'fail'): number => {
   if (action === 'fail') {
@@ -26,6 +28,20 @@ const PairProbe = () => {
   const [second] = useSyncReducer((state: number) => state + 1, 2, 'browser');
   pairValues.splice(0, pairValues.length, first, second);
   return createElement('span', null, pairValues.join(','));
+};
+
+const UserCounterProbe = ({ index, initialState }: { readonly index: number; readonly initialState: number }) => {
+  const [count, dispatch] = useSyncReducer(
+    (state: number, _action: 'increment') => state + 1,
+    initialState,
+    'user',
+    { id: 'shared-counter' }
+  );
+
+  userCounts[index] = count;
+  userDispatches[index] = dispatch;
+
+  return createElement('span', null, String(count));
 };
 
 const CounterProbe = () => {
@@ -156,6 +172,106 @@ describe('useSyncReducer', () => {
     );
 
     await expect(Effect.runPromise(program)).resolves.toEqual([1, 2]);
+  });
+
+  it('shares user-scoped reducer state between Sessions of the same user', async () => {
+    userCounts.length = 0;
+    userDispatches.length = 0;
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const userRegistry = yield* ReducerBindingRegistry.make;
+        const firstSessionRegistry = yield* ReducerBindingRegistry.make;
+        const secondSessionRegistry = yield* ReducerBindingRegistry.make;
+        const firstRenderer = createReactRenderer({
+          reducerBindingRegistry: firstSessionRegistry,
+          userReducerBindingRegistry: userRegistry,
+          userId: 'user-1',
+        });
+        const secondRenderer = createReactRenderer({
+          reducerBindingRegistry: secondSessionRegistry,
+          userReducerBindingRegistry: userRegistry,
+          userId: 'user-1',
+        });
+
+        yield* Effect.tryPromise({
+          try: () =>
+            act(() => {
+              firstRenderer.render(createElement(UserCounterProbe, { index: 0, initialState: 10 }));
+              secondRenderer.render(createElement(UserCounterProbe, { index: 1, initialState: 99 }));
+            }),
+          catch: (error) => error,
+        });
+
+        expect(userCounts).toEqual([10, 10]);
+
+        const dispatch = userDispatches[0];
+        if (dispatch === undefined) {
+          throw new Error('The user-scoped reducer dispatch function was not initialized.');
+        }
+
+        yield* Effect.tryPromise({
+          try: () => act(async () => dispatch('increment')),
+          catch: (error) => error,
+        });
+
+        const result = [...userCounts];
+        firstRenderer.unmount();
+        secondRenderer.unmount();
+        return result;
+      })
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toEqual([11, 11]);
+  });
+
+  it('isolates user-scoped reducer state between different users', async () => {
+    userCounts.length = 0;
+    userDispatches.length = 0;
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const userRegistry = yield* ReducerBindingRegistry.make;
+        const firstSessionRegistry = yield* ReducerBindingRegistry.make;
+        const secondSessionRegistry = yield* ReducerBindingRegistry.make;
+        const firstRenderer = createReactRenderer({
+          reducerBindingRegistry: firstSessionRegistry,
+          userReducerBindingRegistry: userRegistry,
+          userId: 'user-1',
+        });
+        const secondRenderer = createReactRenderer({
+          reducerBindingRegistry: secondSessionRegistry,
+          userReducerBindingRegistry: userRegistry,
+          userId: 'user-2',
+        });
+
+        yield* Effect.tryPromise({
+          try: () =>
+            act(() => {
+              firstRenderer.render(createElement(UserCounterProbe, { index: 0, initialState: 5 }));
+              secondRenderer.render(createElement(UserCounterProbe, { index: 1, initialState: 20 }));
+            }),
+          catch: (error) => error,
+        });
+
+        const dispatch = userDispatches[0];
+        if (dispatch === undefined) {
+          throw new Error('The user-scoped reducer dispatch function was not initialized.');
+        }
+
+        yield* Effect.tryPromise({
+          try: () => act(async () => dispatch('increment')),
+          catch: (error) => error,
+        });
+
+        const result = [...userCounts];
+        firstRenderer.unmount();
+        secondRenderer.unmount();
+        return result;
+      })
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toEqual([6, 20]);
   });
 
   it('throws when used without a reducer runtime context', () => {
