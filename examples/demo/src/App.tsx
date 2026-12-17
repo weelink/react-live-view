@@ -1,9 +1,22 @@
 import { useSyncReducer } from '@react-live-view/runtime';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import { TimezoneSelector } from './TimezoneSelector.js';
 
 type Workspace = 'overview' | 'projects' | 'activity';
+type TimeZone = 'Europe/Amsterdam' | 'America/New_York' | 'Asia/Tokyo';
+
+type TimeZoneAction = {
+  readonly type: 'select';
+  readonly timeZone: TimeZone;
+};
+
+const timeZoneReducer = (state: TimeZone, action: TimeZoneAction): TimeZone => {
+  switch (action.type) {
+    case 'select':
+      return action.timeZone;
+  }
+};
 
 type WorkspaceAction = {
   readonly type: 'select';
@@ -48,6 +61,9 @@ const workspaces: readonly { value: Workspace; label: string }[] = [
  */
 function App() {
   const [workspace, dispatchWorkspace] = useSyncReducer(workspaceReducer, 'overview', 'browser');
+  const [timeZone, dispatchTimeZone] = useSyncReducer(timeZoneReducer, 'Europe/Amsterdam', 'user', {
+    id: 'demo:timezone',
+  });
   const [messages, dispatchChat] = useSyncReducer(chatReducer, [], 'application', {
     id: 'demo:chat',
   });
@@ -59,7 +75,6 @@ function App() {
     return () => clearInterval(intervalId);
   }, []);
 
-  const timeZone = useTimeZoneForClock();
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hour: '2-digit',
@@ -84,7 +99,7 @@ function App() {
     year: 'numeric',
   }).format(date);
 
-  const sendMessage = (event: React.FormEvent<HTMLFormElement>) => {
+  const sendMessage = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = draft.trim();
 
@@ -177,7 +192,10 @@ function App() {
                   <span className="rounded-full bg-violet-50 px-2 py-1 text-xs text-violet-700">Same user, all tabs</span>
                 </div>
                 <div className="mt-3">
-                  <TimezoneSelector />
+                  <TimezoneSelector
+                    timeZone={timeZone}
+                    onSelect={(value) => void dispatchTimeZone({ type: 'select', timeZone: value })}
+                  />
                 </div>
               </div>
 
@@ -213,18 +231,6 @@ function App() {
       </body>
     </html>
   );
-}
-
-function useTimeZoneForClock(): string {
-  // The clock uses the same user-scoped binding as the selector.
-  const [timeZone] = useSyncReducer(
-    (state: string, action: { readonly type: 'select'; readonly timeZone: string }) =>
-      action.type === 'select' ? action.timeZone : state,
-    'Europe/Amsterdam',
-    'user',
-    { id: 'demo:timezone' }
-  );
-  return timeZone;
 }
 
 export default App;
