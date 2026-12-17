@@ -622,7 +622,7 @@ export const reactLiveView = (options: ReactLiveViewOptions): Plugin => {
     },
 
     async closeBundle() {
-      if (documentHandler !== undefined || webSocketServer !== undefined) {
+      if (disposePromise !== undefined || documentHandler !== undefined || webSocketServer !== undefined) {
         await dispose();
       }
     },
