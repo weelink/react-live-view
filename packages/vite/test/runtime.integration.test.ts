@@ -247,7 +247,7 @@ describe('DocumentHandler integration', () => {
 
       transport.client.onMessage(resolveMessage);
 
-      await handler.connectSocket(bootstrap.sessionId, transport.server);
+      await handler.connectSocket(bootstrap.sessionId, 'runtime-integration-client', transport.server);
 
       const message = JSON.parse(await messagePromise) as {
         readonly protocolVersion: number;
@@ -294,7 +294,7 @@ describe('DocumentHandler integration', () => {
         throw new Error('The rendered Host Tree has no onClick event binding.');
       }
 
-      await handler.connectSocket(bootstrap.sessionId, transport.server);
+      await handler.connectSocket(bootstrap.sessionId, 'runtime-integration-client', transport.server);
 
       transport.client.send(
         JSON.stringify({
@@ -362,7 +362,7 @@ describe('DocumentHandler integration', () => {
 
       transport.client.onMessage(resolveMessage);
 
-      await handler.connectSocket(bootstrap.sessionId, transport.server);
+      await handler.connectSocket(bootstrap.sessionId, 'runtime-integration-client', transport.server);
 
       const initialMessage = JSON.parse(await messagePromise) as {
         readonly type: string;
