@@ -10,6 +10,9 @@ const adapter = await createNodeServerAdapter({
   serverEntry: resolve(root, 'dist/server/App.js'),
   clientManifest: resolve(root, 'dist/client/.vite/manifest.json'),
   clientAssetsDir: resolve(root, 'dist/client'),
+  // The demo intentionally treats all visitors as one demo user.
+  // Real applications should resolve this from their trusted auth layer.
+  resolveUser: () => 'demo-user',
   onError(error) {
     console.error('[react-live-view]', error);
   },
