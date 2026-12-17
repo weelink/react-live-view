@@ -1,5 +1,11 @@
 # @react-live-view/runtime
 
+## 0.0.7
+
+### Patch Changes
+
+- 8a8e986: Ignore superseded WebSocket connection attempts before they attach to a Session.
+
 ## 0.0.6
 
 ### Patch Changes

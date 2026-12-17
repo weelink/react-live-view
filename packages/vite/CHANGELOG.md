@@ -1,5 +1,12 @@
 # @react-live-view/vite
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies [8a8e986]
+  - @react-live-view/runtime@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes
