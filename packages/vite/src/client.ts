@@ -65,7 +65,12 @@ const getClientInstanceId = (): string => {
   const clientWindow = window as Window & { __reactLiveViewClientInstanceId?: string };
 
   if (clientWindow.__reactLiveViewClientInstanceId === undefined) {
-    clientWindow.__reactLiveViewClientInstanceId = window.crypto.randomUUID();
+    const randomBytes = new Uint8Array(16);
+    window.crypto.getRandomValues(randomBytes);
+
+    clientWindow.__reactLiveViewClientInstanceId = Array.from(randomBytes, (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
   }
 
   return clientWindow.__reactLiveViewClientInstanceId;
