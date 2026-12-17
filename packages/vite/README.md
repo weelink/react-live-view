@@ -217,7 +217,9 @@ The host application remains responsible for starting and closing the HTTP serve
 | `clientManifest`  | `string`                   | Required    | Absolute path to the Vite client manifest.                |
 | `clientAssetsDir` | `string`                   | Required    | Absolute directory containing client assets.              |
 | `webSocketPath`   | `string`                   | `/__rlv/ws` | WebSocket endpoint.                                       |
+| `resolveUser`   | `(request: Request) => string | null` | `null`      | Resolves a trusted authenticated user ID for user-scoped reducers. |
 | `assetPrefix`     | `string`                   | `/`         | URL prefix used for generated assets.                     |
+| `resolveUser`     | `(request: Request) => string | null` | `null`      | Resolves a trusted authenticated user ID for user-scoped reducers. |
 | `onError`         | `(error: unknown) => void` | —           | Receives runtime, request, connection and cleanup errors. |
 
 The adapter's `handleRequest(request, response)` method returns `true` when it handled the request and `false` when the host application should continue handling it.
@@ -388,3 +390,6 @@ When Fast Refresh cannot handle an update, the plugin falls back to a full reloa
 ## License
 
 MIT
+
+
+The optional `resolveUser` callback is available on both the Vite plugin and production Node adapter. It receives the document `Request` and must resolve identity from the application's trusted authentication/session layer. Return `null` for anonymous requests. Never accept a user ID directly from an untrusted query parameter or header.
