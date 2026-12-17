@@ -186,7 +186,7 @@ export class SessionManager extends Context.Service<
               let next = current;
 
               for (const [documentId, group] of current) {
-                if (!group.clients.has([...group.clients].find(([, sessionId]) => sessionId === id)?.[0] ?? '')) {
+                if (![...group.clients.values()].some((sessionId) => sessionId === id)) {
                   continue;
                 }
 
