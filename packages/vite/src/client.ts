@@ -68,7 +68,7 @@ const getClientInstanceId = (): string => {
     clientWindow.__reactLiveViewClientInstanceId = window.crypto.randomUUID();
   }
 
-  return clientWindow[CLIENT_INSTANCE_ID_PROPERTY];
+  return clientWindow.__reactLiveViewClientInstanceId;
 };
 
 const browserInfo = (message: string): void => {
