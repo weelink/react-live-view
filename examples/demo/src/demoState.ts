@@ -33,14 +33,16 @@ export type TimezoneAction = {
   readonly timeZone: TimeZone;
 };
 
-export const timezoneReducer = (_state: TimeZone, action: TimezoneAction): TimeZone => action.timeZone;
+export const timezoneReducer = (state: TimeZone, action: TimezoneAction): TimeZone =>
+  state === action.timeZone ? state : action.timeZone;
 
 export type WorkspaceAction = {
   readonly type: 'select';
   readonly workspace: Workspace;
 };
 
-export const workspaceReducer = (_state: Workspace, action: WorkspaceAction): Workspace => action.workspace;
+export const workspaceReducer = (state: Workspace, action: WorkspaceAction): Workspace =>
+  state === action.workspace ? state : action.workspace;
 
 export type ChatAction = {
   readonly type: 'message-added';
