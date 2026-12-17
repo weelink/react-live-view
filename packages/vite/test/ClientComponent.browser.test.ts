@@ -21,6 +21,7 @@ describe('React Live View client components in Chromium', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
+      ssr: { external: ['@react-live-view/runtime'] },
       plugins: [
         reactLiveView({
           entry: './AppWithClientComponents.tsx',
