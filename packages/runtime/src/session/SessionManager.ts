@@ -27,6 +27,8 @@ interface ClientSessionGroup {
   readonly clients: ReadonlyMap<string, SessionId>;
 }
 
+const MAX_CLIENT_SESSIONS_PER_DOCUMENT = 128;
+
 /**
  * Manages the lifecycle of active application sessions.
  *
@@ -380,12 +382,29 @@ export class SessionManager extends Context.Service<
                 });
               }
 
+              const activeSessions = yield* Ref.get(sessions);
               const existingId = group.clients.get(clientId);
 
               if (existingId !== undefined) {
-                const isActive = (yield* Ref.get(sessions)).has(existingId);
+                return activeSessions.has(existingId) ? Option.some(existingId) : Option.none();
+              }
 
-                return isActive ? Option.some(existingId) : Option.none();
+              const hasActiveClient = [...group.clients.values()].some((sessionId) => activeSessions.has(sessionId));
+
+              if (!hasActiveClient) {
+                yield* Ref.update(clientSessionGroups, (current) => {
+                  const next = new Map(current);
+                  next.delete(documentId);
+                  return next;
+                });
+
+                return Option.none();
+              }
+
+              if (group.clients.size >= MAX_CLIENT_SESSIONS_PER_DOCUMENT) {
+                return yield* Effect.fail(
+                  new Error(`The document has reached the limit of ${MAX_CLIENT_SESSIONS_PER_DOCUMENT} browser Sessions.`)
+                );
               }
 
               // A new browser runtime needs a separate React root, renderer and
