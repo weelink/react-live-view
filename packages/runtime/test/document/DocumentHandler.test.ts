@@ -27,6 +27,17 @@ function TestApp() {
   );
 }
 
+const LocationApp = () => {
+  const location = useLocation();
+
+  return createElement(
+    'html',
+    null,
+    createElement('head', null),
+    createElement('body', null, createElement('main', null, location.pathname + location.search))
+  );
+};
+
 const InitialHmrApp = () =>
   createElement(
     'html',
@@ -45,17 +56,6 @@ const UpdatedHmrApp = () =>
 
 describe('Document handler lifecycle', () => {
   it('renders the initial request pathname and query through useLocation', async () => {
-    const LocationApp = () => {
-      const location = useLocation();
-
-      return createElement(
-        'html',
-        null,
-        createElement('head', null),
-        createElement('body', null, createElement('main', null, location.pathname + location.search))
-      );
-    };
-
     const handler = createDocumentHandler({ App: LocationApp });
 
     try {
@@ -74,19 +74,7 @@ describe('Document handler lifecycle', () => {
     }
   });
 
-
   it('rerenders the existing Session tree when the browser reports a new location', async () => {
-    const LocationApp = () => {
-      const location = useLocation();
-
-      return createElement(
-        'html',
-        null,
-        createElement('head', null),
-        createElement('body', null, createElement('main', null, location.pathname + location.search))
-      );
-    };
-
     const handler = createDocumentHandler({ App: LocationApp });
     const transport = createTestTransport();
 
