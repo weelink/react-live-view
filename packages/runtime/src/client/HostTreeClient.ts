@@ -1,5 +1,7 @@
 import { Effect, Option } from 'effect';
 import type {
+  ClientCallMessage,
+  ClientCallResultMessage,
   ClientEventMessage,
   ProtocolMessage,
   RequestHostTreeSnapshotMessage,
@@ -18,6 +20,7 @@ import type { HostTreeApplyResult, HostTreeStore } from './HostTreeStore.js';
 
 /** Messages that the browser may send to the server. */
 export type HostTreeClientOutboundMessage =
+  | ClientCallMessage
   | ClientEventMessage
   | RequestHostTreeSnapshotMessage
   | SyncBindingRegisterMessage
@@ -49,6 +52,9 @@ export interface HostTreeClientOptions {
 
   /** The browser Session's synchronized state binding registry. */
   readonly syncBindingRegistry: SyncBindingRegistryService;
+
+  /** Handles validated asynchronous results for Client Component server calls. */
+  readonly onServerCallResult?: (message: ClientCallResultMessage) => void;
 }
 
 /** Result of processing an incoming protocol message. */
@@ -71,6 +77,7 @@ export class HostTreeClient {
   private readonly transport: HostTreeClientTransport;
   private readonly onError: (error: Error) => void;
   private readonly syncBindingRegistry: SyncBindingRegistryService;
+  private readonly onServerCallResult: (message: ClientCallResultMessage) => void;
   private snapshotRequestPending = false;
 
   /**
@@ -83,6 +90,7 @@ export class HostTreeClient {
     this.transport = options.transport;
     this.onError = options.onError ?? (() => undefined);
     this.syncBindingRegistry = options.syncBindingRegistry;
+    this.onServerCallResult = options.onServerCallResult ?? (() => undefined);
   }
 
   /**
@@ -154,6 +162,17 @@ export class HostTreeClient {
 
   private processMessage(message: ProtocolMessage): HostTreeClientResult {
     switch (message.type) {
+      case 'client-call-result': {
+        try {
+          this.onServerCallResult(message);
+          return { status: 'applied' };
+        } catch (cause) {
+          const error = toError(cause);
+          this.onError(error);
+          return { status: 'invalid', error };
+        }
+      }
+
       case 'host-tree-snapshot': {
         try {
           const result = this.store.applySnapshot(message);
