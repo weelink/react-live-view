@@ -131,7 +131,7 @@ export const projectHostTreeDocument = (
 export const projectHostNodeSnapshot = (
   node: HostNodeSnapshot,
   createEventHandlers?: HostNodeEventHandlerFactory
-): ReactNode => projectNode(node, createEventHandlers, undefined, false);
+): ReactNode => projectNode(node, createEventHandlers, undefined, undefined, false);
 
 /**
  * Projects a node as part of a complete document.
