@@ -360,7 +360,7 @@ export default function ClientComposer({ server }: ClientComposerProps) {
 
 The method map is explicit and scoped to the rendering Client Component node. It is not a general RPC registry: the browser cannot select an arbitrary server function, and each call is resolved against the current Session Host Tree and active connection lease.
 
-Call arguments and successful results must be JSON-serializable. A call may contain at most 32 arguments, and each protocol message is limited to 1 MiB. The browser allows at most 64 outstanding calls. Server work may overlap; calls are not automatically serialized, cancelled, retried, or replayed after reconnect. Pending browser promises reject on disconnect, component removal, or removal of the granted method. Server errors are returned as sanitized errors while the original error is reported by the server runtime.
+Call arguments and successful results must be JSON-serializable. Treat all arguments as untrusted browser input: TypeScript types do not replace server-side validation or authorization. A call may contain at most 32 arguments, and each protocol message is limited to 1 MiB. The browser allows at most 64 outstanding calls. Server work may overlap; calls are not automatically serialized, cancelled, retried, or replayed after reconnect. Pending browser promises reject on disconnect, component removal, or removal of the granted method. Server errors are returned as sanitized errors while the original error is reported by the server runtime.
 
 This capability API does not change `useSyncState`, `useSyncReducer`, or ordinary Server Component event handlers.
 
