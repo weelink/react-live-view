@@ -93,6 +93,31 @@ const snapshot: HostTreeSnapshot = {
               events: [{ id: 'button-1:onClick', propName: 'onClick' }],
               children: [{ id: 'text-1', type: 'text', value: 'Click me' }],
             },
+            {
+              id: 'form-1',
+              type: 'element',
+              tagName: 'form',
+              props: {},
+              events: [{ id: 'form-1:onSubmit', propName: 'onSubmit' }],
+              children: [
+                {
+                  id: 'input-1',
+                  type: 'element',
+                  tagName: 'input',
+                  props: { name: 'message', value: 'Hello' },
+                  events: [],
+                  children: [],
+                },
+                {
+                  id: 'submit-1',
+                  type: 'element',
+                  tagName: 'button',
+                  props: { type: 'submit' },
+                  events: [],
+                  children: [{ id: 'submit-text-1', type: 'text', value: 'Send' }],
+                },
+              ],
+            },
           ],
         },
       ],
@@ -123,6 +148,7 @@ afterEach(() => {
   MockWebSocket.instances = [];
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  window.history.replaceState(null, '', '/');
   document.documentElement.innerHTML = '<head></head><body></body>';
 });
 
@@ -184,6 +210,123 @@ describe('startBrowserSession', () => {
     expect(socket?.readyState).toBe(MockWebSocket.CLOSED);
   });
 
+  it('prevents native form navigation and serializes submits without a Host Tree submitter', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    installDocument();
+
+    const starting = startBrowserSession();
+    const socket = MockWebSocket.instances[0];
+
+    const session = await act(async () => {
+      socket?.open();
+      return starting;
+    });
+
+    const form = document.querySelector('form');
+    const submitButton = form?.querySelector('button[type="submit"]');
+
+    expect(form).not.toBeNull();
+    expect(submitButton).not.toBeNull();
+    expect(submitButton?.hasAttribute('data-rlv-node-id')).toBe(false);
+
+    let defaultPrevented = false;
+
+    await act(async () => {
+      const submitEvent = new SubmitEvent('submit', {
+        bubbles: true,
+        cancelable: true,
+        submitter: submitButton,
+      });
+      defaultPrevented = !form?.dispatchEvent(submitEvent);
+      expect(submitEvent.defaultPrevented).toBe(true);
+    });
+
+    expect(defaultPrevented).toBe(true);
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+    expect(socket?.sent).toHaveLength(1);
+    expect(JSON.parse(socket?.sent[0] ?? '{}')).toMatchObject({
+      protocolVersion: 1,
+      type: 'client-event',
+      bindingId: 'form-1:onSubmit',
+      event: {
+        type: 'submit',
+        target: { nodeId: 'form-1', tagName: 'form' },
+        currentTarget: { nodeId: 'form-1', tagName: 'form' },
+        submitter: null,
+      },
+    });
+
+    act(() => session.close());
+  });
+
+  it('synchronizes eligible same-origin link clicks with the server Session', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    installDocument();
+
+    const starting = startBrowserSession();
+    const socket = MockWebSocket.instances[0];
+
+    const session = await act(async () => {
+      socket?.open();
+      return starting;
+    });
+
+    const link = document.createElement('a');
+    link.href = '/inbox?unread=1';
+    link.setAttribute('data-rlv-link', '');
+    link.textContent = 'Inbox';
+    document.body.append(link);
+
+    await act(async () => {
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    });
+
+    expect(window.location.pathname).toBe('/inbox');
+    expect(window.location.search).toBe('?unread=1');
+    expect(socket?.sent.map((message) => JSON.parse(message))).toContainEqual({
+      protocolVersion: 1,
+      type: 'navigation-location',
+      pathname: '/inbox',
+      search: '?unread=1',
+    });
+
+    act(() => session.close());
+  });
+
+  it('applies server navigation commands through the History API and confirms the location', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    installDocument();
+
+    const starting = startBrowserSession();
+    const socket = MockWebSocket.instances[0];
+
+    const session = await act(async () => {
+      socket?.open();
+      return starting;
+    });
+
+    await act(async () => {
+      socket?.receive(JSON.stringify({
+        protocolVersion: 1,
+        type: 'navigation-command',
+        to: '/settings?section=profile',
+        replace: true,
+      }));
+    });
+
+    expect(window.location.pathname).toBe('/settings');
+    expect(window.location.search).toBe('?section=profile');
+    expect(socket?.sent.map((message) => JSON.parse(message))).toContainEqual({
+      protocolVersion: 1,
+      type: 'navigation-location',
+      pathname: '/settings',
+      search: '?section=profile',
+    });
+
+    act(() => session.close());
+  });
+
   it('reconnects with the same Session ID and reuses the browser store', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('WebSocket', MockWebSocket);
@@ -235,16 +378,25 @@ describe('startBrowserSession', () => {
       button?.click();
     });
 
-    expect(secondSocket?.sent).toHaveLength(2);
+    expect(secondSocket?.sent).toHaveLength(3);
 
-    const reconcileMessage = JSON.parse(secondSocket?.sent[0] ?? '{}');
+    const locationMessage = JSON.parse(secondSocket?.sent[0] ?? '{}');
+
+    expect(locationMessage).toMatchObject({
+      protocolVersion: 1,
+      type: 'navigation-location',
+      pathname: '/',
+      search: '',
+    });
+
+    const reconcileMessage = JSON.parse(secondSocket?.sent[1] ?? '{}');
 
     expect(reconcileMessage).toMatchObject({
       type: 'sync-binding-reconcile',
       bindings: [],
     });
 
-    const sentMessage = JSON.parse(secondSocket?.sent[1] ?? '{}');
+    const sentMessage = JSON.parse(secondSocket?.sent[2] ?? '{}');
 
     expect(sentMessage).toMatchObject({
       protocolVersion: 1,

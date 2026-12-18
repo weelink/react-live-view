@@ -310,6 +310,53 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
     Effect.runFork(Scope.close(scope, Exit.void));
   };
 
+  const sendNavigationLocation = (): void => {
+    try {
+      transport.send({
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'navigation-location',
+        pathname: window.location.pathname,
+        search: window.location.search,
+      });
+    } catch (cause) {
+      reportSyncError(cause);
+    }
+  };
+
+  const handleNavigationClick = (event: MouseEvent): void => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      return;
+    }
+
+    const anchor = target.closest('a[data-rlv-link][href]');
+    if (!(anchor instanceof HTMLAnchorElement) || anchor.target !== '' || anchor.hasAttribute('download')) {
+      return;
+    }
+
+    const destination = new URL(anchor.href, window.location.href);
+    if (destination.origin !== window.location.origin || destination.hash !== window.location.hash) {
+      return;
+    }
+
+    event.preventDefault();
+    window.history.pushState(null, '', destination);
+    sendNavigationLocation();
+  };
+
+  const handlePopState = (): void => sendNavigationLocation();
+
   const transport = {
     send: (message: Parameters<typeof encodeProtocolMessageJson>[0]) => {
       const socket = activeSocket;
@@ -478,15 +525,42 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         }
 
         let messageType: unknown;
+        let parsedMessage: Record<string, unknown> | undefined;
 
         try {
           const parsed: unknown = JSON.parse(event.data);
 
           if (parsed !== null && typeof parsed === 'object') {
-            messageType = (parsed as Record<string, unknown>).type;
+            parsedMessage = parsed as Record<string, unknown>;
+            messageType = parsedMessage.type;
           }
         } catch {
           // HostTreeClient reports malformed protocol messages.
+        }
+
+        if (messageType === 'navigation-command' && parsedMessage !== undefined) {
+          const to = parsedMessage.to;
+          const replace = parsedMessage.replace;
+
+          if (typeof to !== 'string' || typeof replace !== 'boolean' || !to.startsWith('/') || to.startsWith('//')) {
+            reportError(new Error('The server sent an invalid navigation command.'));
+            return;
+          }
+
+          const destination = new URL(to, window.location.href);
+          if (destination.origin !== window.location.origin) {
+            reportError(new Error('The server sent a cross-origin navigation command.'));
+            return;
+          }
+
+          if (replace) {
+            window.history.replaceState(null, '', destination);
+          } else {
+            window.history.pushState(null, '', destination);
+          }
+
+          sendNavigationLocation();
+          return;
         }
 
         const currentClient = client;
@@ -511,6 +585,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         ) {
           connectionReady = true;
           retryAttempt = 0;
+          sendNavigationLocation();
 
           if (isReconnect) {
             currentClient.reconcileSyncBindings();
@@ -587,6 +662,13 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         sockets.clear();
       })
     );
+
+    window.addEventListener('popstate', handlePopState);
+    document.addEventListener('click', handleNavigationClick);
+    yield* Scope.addFinalizer(scope, Effect.sync(() => {
+      window.removeEventListener('popstate', handlePopState);
+      document.removeEventListener('click', handleNavigationClick);
+    }));
 
     // Create the registry once for the lifetime of this browser Session.
     const syncBindingRegistry = yield* Scope.provide(scope)(SyncBindingRegistry.make);

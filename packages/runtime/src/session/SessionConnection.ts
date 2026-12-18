@@ -3,6 +3,7 @@ import type { Effect } from 'effect';
 import type {
   HostTreeCommitMessage,
   HostTreeSnapshotMessage,
+  NavigationCommandMessage,
   SyncBindingPublishMessage,
   SyncBindingRegisterMessage,
   SyncBindingUnregisterMessage,
@@ -12,6 +13,7 @@ import type {
 export type SessionServerMessage =
   | HostTreeCommitMessage
   | HostTreeSnapshotMessage
+  | NavigationCommandMessage
   | SyncBindingPublishMessage
   | SyncBindingRegisterMessage
   | SyncBindingUnregisterMessage;

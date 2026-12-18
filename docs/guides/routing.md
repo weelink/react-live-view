@@ -1,22 +1,55 @@
-# Client-side routing
+# URL synchronization and routing
 
-React Live View does not include a router. Use a standard React router inside a Client Component when an application needs browser-side navigation.
+React Live View provides Session-scoped URL synchronization and navigation primitives, but it does not include a route matcher. Use useLocation, useNavigate, and Link when the server-rendered React tree needs to respond to browser navigation. A browser-side router can still be used inside a Client Component.
 
-This guide covers React Router and TanStack Router. It describes client-side integration only; neither router's server-rendering or framework mode is currently integrated with the React Live View document runtime.
+The navigation primitives synchronize the pathname and query string. Hash fragments are not included in the initial implementation.
 
 ## Runtime model
 
-The Vite integration loads one document component. A successful document `GET` creates a new, independent React Live View Session, and the same component is used for document paths handled by the integration.
+The Vite integration loads one document component. A successful document GET creates a new, independent React Live View Session. The requested pathname and query string are available to the first server render. Each browser tab has its own Session and location store; reconnecting reuses the same Session.
 
-Put the router provider inside a Client Component:
+The browser owns the actual URL and History API. The Session owns the current location snapshot and re-renders its existing React root when the browser reports a change. Server-initiated navigation asks the browser to update history and waits for the browser to report the resulting location. Navigation does not create another Session or React root.
 
-- The router reads the current browser URL when it starts.
-- Client-side navigation through the History API keeps the current document and Session.
-- Reloading, opening another tab, or following a normal document navigation performs another `GET` and creates another Session.
-- Each tab has its own browser router and navigation history. Navigation is not automatically synchronized between Sessions.
+## Session-aware navigation
 
-The router and its route components execute in the browser. Navigating between routes updates the Client Component subtree; it does not re-render Server Components elsewhere in the document. Use API requests for route data, and use explicit Live View events or synchronized state when a route interaction must affect server-owned UI.
+Read the current pathname and query string from a Server Component:
 
+```tsx
+import { useLocation } from '@react-live-view/runtime';
+
+export default function App() {
+  const { pathname, search } = useLocation();
+
+  if (pathname === '/inbox') return <InboxPage search={search} />;
+  if (pathname === '/settings') return <SettingsPage />;
+  return <HomePage />;
+}
+```
+
+Use the Link component for server-rendered links. It renders a normal anchor and the browser runtime enhances eligible same-origin clicks:
+
+```tsx
+import { Link } from '@react-live-view/runtime';
+
+export function Navigation() {
+  return <nav><Link to="/">Home</Link><Link to="/inbox?unread=1">Unread inbox</Link></nav>;
+}
+```
+
+A server event handler can initiate navigation with useNavigate:
+
+```tsx
+import { useNavigate } from '@react-live-view/runtime';
+
+export function OpenSettingsButton() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate('/settings')}>Settings</button>;
+}
+```
+
+Pass `{ replace: true }` as the second argument to replace the current history entry. Browser back/forward and eligible Link clicks are synchronized automatically. Modified clicks, downloads, external links, and links targeting another browsing context retain native browser behavior.
+
+Route matching remains application code in this first version. There are no nested route definitions, loaders, actions, or file-based routing yet.
 ## React Router
 
 React Router's Declarative Mode is sufficient for matching paths and navigating between components. Use Data Mode when browser-side route loaders, actions, pending states, or fetchers are useful. Both fit inside a Client Component.
@@ -176,12 +209,10 @@ The production adapter is deliberately not a path router: it serves the same con
 
 ## Current boundaries
 
-The integration is client-side only:
+The integration provides URL synchronization, not a complete server router:
 
-- There is no request-scoped router context passed to the Server Component tree.
-- The server does not match browser routes or run their loaders.
-- Route navigation does not change the document's HTTP status, server-rendered head, or Server Component output.
+- The server receives the initial pathname and query before the first React render.
+- The server does not automatically match route definitions or run route loaders.
+- Navigation updates the existing server React tree, but does not change the document's HTTP status or perform a new document response.
 - A full document navigation creates a new Session; client-side navigation does not.
-- Browser router state is per document. Use `useSyncReducer` with an appropriate scope or an explicit application event when cross-Session state is required.
-
-A future server-aware router integration would need an explicit request-context and route-rendering API. A thin adapter around either browser router would not provide that capability, so React Live View does not currently ship a router-specific adapter.
+- Location state is per Session. Use `useSyncReducer` with an appropriate scope or an explicit application event when cross-Session state is required.

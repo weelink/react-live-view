@@ -12,6 +12,7 @@ import type { ReactRenderer } from '../renderer/ReactRenderer.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
 import type { SessionConnection, SessionConnectionLease } from './SessionConnection.js';
 import type { SessionId } from './SessionId.js';
+import type { LocationStore } from '../navigation/LocationStore.js';
 
 /**
  * Represents one isolated application session.
@@ -30,6 +31,9 @@ export interface Session {
 
   /** The registry managing synchronized state bindings owned by this Session. */
   readonly syncBindings: SyncBindingRegistryService;
+
+  /** The browser location store owned exclusively by this Session. */
+  readonly location: LocationStore;
   /**
    * The Effect scope that owns this Session's resources.
    *

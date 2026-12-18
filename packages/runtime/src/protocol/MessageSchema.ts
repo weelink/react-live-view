@@ -20,6 +20,22 @@ const ProtocolFields = {
   protocolVersion: Schema.Literal(PROTOCOL_VERSION),
 };
 
+/** Reports the browser's current pathname and query string to its Session. */
+export const NavigationLocationMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('navigation-location'),
+  pathname: Schema.String,
+  search: Schema.String,
+});
+
+/** Asks the browser to update its URL through the History API. */
+export const NavigationCommandMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('navigation-command'),
+  to: Schema.String,
+  replace: Schema.Boolean,
+});
+
 /** A browser event forwarded to its server-side event binding. */
 export const ClientEventMessageSchema = Schema.Struct({
   ...ProtocolFields,
@@ -173,6 +189,8 @@ export const SyncBindingReconcileMessageSchema = Schema.Struct({
  */
 export const ProtocolMessageSchema = Schema.Union([
   ClientEventMessageSchema,
+  NavigationCommandMessageSchema,
+  NavigationLocationMessageSchema,
   HostTreeSnapshotMessageSchema,
   SessionExpiredMessageSchema,
   HostTreeCommitMessageSchema,
@@ -186,6 +204,12 @@ export const ProtocolMessageSchema = Schema.Union([
 
 /** A message supported by the initial client-server protocol. */
 export type ProtocolMessage = typeof ProtocolMessageSchema.Type;
+
+/** A server-to-browser navigation command message. */
+export type NavigationCommandMessage = typeof NavigationCommandMessageSchema.Type;
+
+/** A browser-to-server location update message. */
+export type NavigationLocationMessage = typeof NavigationLocationMessageSchema.Type;
 
 /** A browser-to-server event message. */
 export type ClientEventMessage = typeof ClientEventMessageSchema.Type;

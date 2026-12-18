@@ -23,6 +23,7 @@ import type { Session } from './Session.js';
 import type { SessionConnection, SessionConnectionLease, SessionServerMessage } from './SessionConnection.js';
 import { makeSessionConnectionLease } from './SessionConnection.js';
 import type { SessionId } from './SessionId.js';
+import { createLocationStore, type BrowserLocation } from '../navigation/LocationStore.js';
 
 interface ActiveConnection {
   readonly lease: SessionConnectionLease;
@@ -68,7 +69,8 @@ export class SessionFactory extends Context.Service<
       id: SessionId,
       userId: string | null,
       userReducerBindings: ReducerBindingRegistryService,
-      applicationReducerBindings: ReducerBindingRegistryService
+      applicationReducerBindings: ReducerBindingRegistryService,
+      initialLocation?: BrowserLocation
     ) => Effect.Effect<Session, unknown, Scope.Scope>;
   }
 >()('@react-live-view/runtime/SessionFactory') {
@@ -84,9 +86,16 @@ export class SessionFactory extends Context.Service<
     Layer.succeed(
       SessionFactory,
       SessionFactory.of({
-        make: (id, userId, userReducerBindings, applicationReducerBindings) =>
+        make: (
+          id,
+          userId,
+          userReducerBindings,
+          applicationReducerBindings,
+          initialLocation = { pathname: '/', search: '' }
+        ) =>
           Effect.gen(function* () {
             const scope = yield* Scope.Scope;
+            const location = createLocationStore(initialLocation);
             const syncBindings = yield* SyncBindingRegistry.make;
             const reducerBindings = yield* ReducerBindingRegistry.make;
 
@@ -277,6 +286,22 @@ export class SessionFactory extends Context.Service<
                   userReducerBindingRegistry: userReducerBindings,
                   applicationReducerBindingRegistry: applicationReducerBindings,
                   userId,
+                  locationStore: location,
+                  onNavigate: (to, replace = false) => {
+                    if (!to.startsWith('/') || to.startsWith('//')) {
+                      throw new TypeError('A server navigation target must be an absolute same-origin path.');
+                    }
+
+                    const active = activeConnection;
+                    if (active !== undefined) {
+                      sendToConnection(active, {
+                        protocolVersion: PROTOCOL_VERSION,
+                        type: 'navigation-command',
+                        to,
+                        replace,
+                      });
+                    }
+                  },
                   onCommit: publishCommit,
                   onSyncBindingRegister,
                   onSyncBindingUnregister,
@@ -526,6 +551,7 @@ export class SessionFactory extends Context.Service<
               id,
               renderer,
               syncBindings,
+              location,
               scope,
               attachConnection,
               detachConnection,

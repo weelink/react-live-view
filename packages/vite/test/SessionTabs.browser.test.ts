@@ -77,6 +77,14 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
+      // This isolated browser test does not need dependency pre-bundling.
+      // Disabling discovery avoids stale optimizer URLs (504 Outdated Optimize Dep)
+      // when the test server is created and torn down alongside other Vite tests.
+      optimizeDeps: {
+        noDiscovery: true,
+        // Keep the browser runtime's CommonJS packages pre-bundled for ESM interop.
+        include: ['react', 'react-dom/client', 'react-refresh/runtime'],
+      },
       plugins: [
         duplicateDocumentPlugin(),
         reactLiveView({
@@ -114,6 +122,9 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
     const secondSocketUrls: string[] = [];
     const firstPageErrors: Error[] = [];
     const secondPageErrors: Error[] = [];
+    const firstConsoleMessages: string[] = [];
+    const firstSocketErrors: string[] = [];
+    const firstSocketFrames: string[] = [];
     const secondConsoleMessages: string[] = [];
     const secondSocketErrors: string[] = [];
     const secondSocketFrames: string[] = [];
@@ -123,6 +134,7 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
     let secondSocketCloseCount = 0;
 
     firstPage.on('pageerror', (error) => firstPageErrors.push(error));
+    firstPage.on('console', (message) => firstConsoleMessages.push(`${message.type()}: ${message.text()}`));
     secondPage.on('pageerror', (error) => secondPageErrors.push(error));
     secondPage.on('console', (message) => secondConsoleMessages.push(`${message.type()}: ${message.text()}`));
 
@@ -135,9 +147,14 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       socket.on('close', () => {
         firstSocketCloseCount += 1;
       });
+      socket.on('socketerror', (error) => {
+        firstSocketErrors.push(String(error));
+      });
       socket.on('framereceived', (frame) => {
+        const payload = String(frame.payload);
+        firstSocketFrames.push(payload);
         try {
-          const message = JSON.parse(String(frame.payload)) as { readonly type?: string };
+          const message = JSON.parse(payload) as { readonly type?: string };
           if (message.type === 'host-tree-snapshot') {
             firstSnapshotReceived = true;
           }
@@ -183,7 +200,22 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
 
       await firstPage.getByRole('button').waitFor({ state: 'visible' });
       await firstPage.waitForFunction(() => document.querySelector('button')?.textContent?.trim() === 'Count: 0');
-      await vi.waitFor(() => expect(firstSnapshotReceived).toBe(true), { timeout: 10_000 });
+      try {
+        await vi.waitFor(() => expect(firstSnapshotReceived).toBe(true), { timeout: 10_000 });
+      } catch (error) {
+        throw new Error(
+          [
+            'The original browser runtime did not receive a Host Tree snapshot.',
+            `WebSocket URLs: ${JSON.stringify(firstSocketUrls)}`,
+            `Received frames: ${JSON.stringify(firstSocketFrames)}`,
+            `Socket errors: ${JSON.stringify(firstSocketErrors)}`,
+            `Socket close count: ${firstSocketCloseCount}`,
+            `Browser console: ${JSON.stringify(firstConsoleMessages)}`,
+            `Page errors: ${JSON.stringify(firstPageErrors.map((pageError) => pageError.message))}`,
+          ].join('\\n'),
+          { cause: error }
+        );
+      }
 
       // Capture the document the first Window actually bootstrapped. This is
       // the browser-visible document state that a duplicated tab must clone.

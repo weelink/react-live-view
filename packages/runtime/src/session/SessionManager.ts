@@ -7,11 +7,13 @@ import type { Session } from './Session.js';
 import { SessionFactory } from './SessionFactory.js';
 import type { SessionId } from './SessionId.js';
 import { makeSessionId } from './SessionId.js';
+import type { BrowserLocation } from '../navigation/LocationStore.js';
 
 interface ManagedSession {
   readonly session: Session;
   readonly scope: Scope.Closeable;
   readonly userId: string | null;
+  readonly initialLocation: BrowserLocation;
   readonly generation: number;
   readonly connectionToken?: object;
   readonly expiryFiber?: Fiber.Fiber<void, never>;
@@ -24,6 +26,7 @@ interface SessionRetention {
 
 interface ClientSessionGroup {
   readonly userId: string | null;
+  readonly initialLocation: BrowserLocation;
   readonly clients: ReadonlyMap<string, SessionId>;
 }
 
@@ -59,7 +62,7 @@ export class SessionManager extends Context.Service<
      *
      * @returns The identifier of the initialized session.
      */
-    readonly create: (userId?: string | null) => Effect.Effect<SessionId, unknown>;
+    readonly create: (userId?: string | null, initialLocation?: BrowserLocation) => Effect.Effect<SessionId, unknown>;
 
     /**
      * Resolves the independent Session owned by one browser tab runtime.
@@ -325,7 +328,10 @@ export class SessionManager extends Context.Service<
             })
           );
 
-        const create = (userId: string | null = null) =>
+        const create = (
+          userId: string | null = null,
+          initialLocation: BrowserLocation = { pathname: '/', search: '' }
+        ) =>
           Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               const id = makeSessionId();
@@ -346,7 +352,9 @@ export class SessionManager extends Context.Service<
 
               const session = yield* Effect.onExit(
                 restore(
-                  Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings, applicationReducerBindings))
+                  Scope.provide(sessionScope)(
+                    factory.make(id, userId, userReducerBindings, applicationReducerBindings, initialLocation)
+                  )
                 ),
                 (exit) => (Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void)
               );
@@ -361,6 +369,7 @@ export class SessionManager extends Context.Service<
                   session,
                   scope: sessionScope,
                   userId,
+                  initialLocation,
                   generation: 0,
                 });
 
@@ -395,6 +404,7 @@ export class SessionManager extends Context.Service<
 
                 const candidate: ClientSessionGroup = {
                   userId: bootstrap.userId,
+                  initialLocation: bootstrap.initialLocation,
                   clients: new Map([[clientId, documentId]]),
                 };
 
@@ -439,7 +449,7 @@ export class SessionManager extends Context.Service<
               // A new browser runtime needs a separate React root, renderer and
               // Host Tree. The user/application reducer registries remain shared
               // by this SessionManager, just as they are for ordinary document GETs.
-              const id = yield* create(group.userId);
+              const id = yield* create(group.userId, group.initialLocation);
 
               const rendered = yield* Effect.exit(render(id));
 
@@ -462,6 +472,7 @@ export class SessionManager extends Context.Service<
                 const next = new Map(current);
                 next.set(documentId, {
                   userId: latest?.userId ?? group!.userId,
+                  initialLocation: latest?.initialLocation ?? group!.initialLocation,
                   clients,
                 });
 
@@ -531,6 +542,7 @@ export class SessionManager extends Context.Service<
                   session: managed.session,
                   scope: managed.scope,
                   userId: managed.userId,
+                  initialLocation: managed.initialLocation,
                   generation: managed.generation + 1,
                   connectionToken: token,
                 });
@@ -570,6 +582,7 @@ export class SessionManager extends Context.Service<
                   session: managed.session,
                   scope: managed.scope,
                   userId: managed.userId,
+                  initialLocation: managed.initialLocation,
                   generation,
                 });
 

@@ -261,6 +261,27 @@ export const createSessionConnectionHandler = <R>(
                 const message = decoded.value;
 
                 switch (message.type) {
+                  case 'navigation-location': {
+                    if (lease === undefined) {
+                      reportError(new Error('Invalid navigation location message direction.'));
+                      yield* adapter.close();
+                      return;
+                    }
+
+                    yield* Effect.try({
+                      try: () => session.location.set({ pathname: message.pathname, search: message.search }),
+                      catch: (error) => error,
+                    }).pipe(
+                      Effect.catch((error) =>
+                        Effect.gen(function* () {
+                          reportError(error);
+                          yield* adapter.close();
+                        })
+                      )
+                    );
+                    break;
+                  }
+
                   case 'client-event': {
                     if (lease !== undefined) {
                       yield* session.dispatchEvent(message, lease);

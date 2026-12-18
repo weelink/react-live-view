@@ -3,6 +3,28 @@ import { describe, expect, it } from 'vitest';
 import { decodeProtocolMessage, PROTOCOL_VERSION } from '../../src/protocol/MessageSchema.js';
 
 describe('ProtocolMessageSchema', () => {
+  it('decodes a server navigation command', () => {
+    const result = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'navigation-command',
+      to: '/settings?section=profile',
+      replace: true,
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it('decodes a browser navigation location message', () => {
+    const result = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'navigation-location',
+      pathname: '/users/42',
+      search: '?tab=activity',
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
   it('decodes a snapshot request', () => {
     const result = decodeProtocolMessage({
       protocolVersion: PROTOCOL_VERSION,
