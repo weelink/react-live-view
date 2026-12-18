@@ -70,7 +70,7 @@ export class SessionFactory extends Context.Service<
       userId: string | null,
       userReducerBindings: ReducerBindingRegistryService,
       applicationReducerBindings: ReducerBindingRegistryService,
-      initialLocation: BrowserLocation
+      initialLocation?: BrowserLocation
     ) => Effect.Effect<Session, unknown, Scope.Scope>;
   }
 >()('@react-live-view/runtime/SessionFactory') {
@@ -86,7 +86,13 @@ export class SessionFactory extends Context.Service<
     Layer.succeed(
       SessionFactory,
       SessionFactory.of({
-        make: (id, userId, userReducerBindings, applicationReducerBindings, initialLocation) =>
+        make: (
+          id,
+          userId,
+          userReducerBindings,
+          applicationReducerBindings,
+          initialLocation = { pathname: '/', search: '' }
+        ) =>
           Effect.gen(function* () {
             const scope = yield* Scope.Scope;
             const location = createLocationStore(initialLocation);
