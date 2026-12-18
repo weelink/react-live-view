@@ -199,6 +199,7 @@ describe('startBrowserSession', () => {
 
     const link = document.createElement('a');
     link.href = '/inbox?unread=1';
+    link.setAttribute('data-rlv-link', '');
     link.textContent = 'Inbox';
     document.body.append(link);
 
