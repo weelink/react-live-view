@@ -542,6 +542,7 @@ export class SessionManager extends Context.Service<
                   session: managed.session,
                   scope: managed.scope,
                   userId: managed.userId,
+                  initialLocation: managed.initialLocation,
                   generation: managed.generation + 1,
                   connectionToken: token,
                 });
@@ -581,6 +582,7 @@ export class SessionManager extends Context.Service<
                   session: managed.session,
                   scope: managed.scope,
                   userId: managed.userId,
+                  initialLocation: managed.initialLocation,
                   generation,
                 });
 
