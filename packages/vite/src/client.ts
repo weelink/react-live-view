@@ -86,6 +86,13 @@ const getClientInstanceId = (): string => {
   return clientWindow.__reactLiveViewClientInstanceId;
 };
 
+const createCallId = (): string => {
+  const randomBytes = new Uint8Array(16);
+  window.crypto.getRandomValues(randomBytes);
+
+  return Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+
 const browserInfo = (message: string): void => {
   console.info(`%c🟢 [react-live-view] %c${message}`, 'color: #16a34a; font-weight: bold', 'color: inherit');
 };
@@ -445,7 +452,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
       return Promise.reject(new Error('Too many Client Component server calls are pending.'));
     }
 
-    const callId = window.crypto.randomUUID();
+    const callId = createCallId();
     const message: ClientCallMessage = {
       protocolVersion: PROTOCOL_VERSION,
       type: 'client-call',
