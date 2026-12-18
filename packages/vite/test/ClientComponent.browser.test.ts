@@ -70,7 +70,7 @@ describe('React Live View client components in Chromium', () => {
       const badge = page.getByText('Named export');
       await badge.waitFor({ state: 'visible' });
 
-      const button = counter.getByRole('button');
+      const button = counter.getByRole('button', { name: /^Counter:/ });
       await button.waitFor({ state: 'visible' });
       expect(await button.textContent()).toBe('Counter: 7');
 
@@ -87,6 +87,14 @@ describe('React Live View client components in Chromium', () => {
       });
 
       expect(await button.textContent()).toBe('Counter: 8');
+
+      // The form handler comes from a client-only hook module. It receives a
+      // real browser React event, so preventDefault keeps the document in place.
+      const initialUrl = page.url();
+      await counter.getByLabel('Client message').fill('hello from the browser');
+      await counter.getByRole('button', { name: 'Send client message' }).click();
+      await counter.getByText('Submitted in browser: hello from the browser').waitFor({ state: 'visible' });
+      expect(page.url()).toBe(initialUrl);
       expect(pageErrors).toEqual([]);
     } finally {
       await page.close();
@@ -145,7 +153,7 @@ describe('React Live View client components in Chromium', () => {
       const originalCounter = page.locator('section[data-client-marker="loaded-in-browser"]');
       await originalCounter.waitFor({ state: 'visible' });
 
-      const button = originalCounter.getByRole('button');
+      const button = originalCounter.getByRole('button', { name: /^Counter:/ });
       await button.click();
 
       await page.waitForFunction(() => {
@@ -167,7 +175,7 @@ describe('React Live View client components in Chromium', () => {
         return button?.textContent === 'Counter: 8';
       });
 
-      expect(await updatedCounter.getByRole('button').textContent()).toBe('Counter: 8');
+      expect(await updatedCounter.getByRole('button', { name: /^Counter:/ }).textContent()).toBe('Counter: 8');
       expect(pageLoadCount).toBe(1);
       expect(pageErrors).toEqual([]);
     } finally {

@@ -151,7 +151,9 @@ export default function Counter() {
 
 A Server Component can import and render this component like an ordinary React component.
 
-The current implementation supports default and named exports. Props must be serializable across the server/client boundary. Server-rendered `children` are preserved, but functions and callbacks are not passed across the boundary.
+The Client Component module and its transitive imports execute in the browser. Hooks and helpers imported by a Client Component therefore run in the browser too. Its event handlers receive normal browser React events, including `preventDefault()`. By contrast, handlers on Server Components receive serialized remote event payloads, not browser events.
+
+The current implementation supports default and named exports. Props must be serializable across the server/client boundary. Server-rendered `children` are preserved, but functions and callbacks are not passed across the boundary. An explicit remote server-action API is not implemented yet.
 
 See the [`@react-live-view/vite` documentation](packages/vite/README.md) for details.
 
