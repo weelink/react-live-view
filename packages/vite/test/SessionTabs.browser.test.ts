@@ -77,6 +77,13 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
+      // This isolated browser test does not need dependency pre-bundling.
+      // Disabling discovery avoids stale optimizer URLs (504 Outdated Optimize Dep)
+      // when the test server is created and torn down alongside other Vite tests.
+      optimizeDeps: {
+        noDiscovery: true,
+        include: [],
+      },
       plugins: [
         duplicateDocumentPlugin(),
         reactLiveView({
