@@ -1,5 +1,11 @@
 # @react-live-view/runtime
 
+## 0.0.9
+
+### Patch Changes
+
+- 8ed8e75: Give duplicated browser tabs independent server-side Sessions while preserving Session state across reconnects from the same browser runtime.
+
 ## 0.0.8
 
 No changes in this release.

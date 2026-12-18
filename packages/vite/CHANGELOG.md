@@ -1,5 +1,14 @@
 # @react-live-view/vite
 
+## 0.0.9
+
+### Patch Changes
+
+- 24364e3: Expose the trusted user resolver through the Vite plugin and production Node adapter.
+- 8ed8e75: Give duplicated browser tabs independent server-side Sessions while preserving Session state across reconnects from the same browser runtime.
+- Updated dependencies [8ed8e75]
+  - @react-live-view/runtime@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes
