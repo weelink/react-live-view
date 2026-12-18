@@ -1,4 +1,12 @@
-import type { HostEvents, HostNode, HostNodeId, HostParentId, HostProps, HostSubtree } from './HostNode.js';
+import type {
+  HostEvents,
+  HostNode,
+  HostNodeId,
+  HostParentId,
+  HostProps,
+  HostServerMethods,
+  HostSubtree,
+} from './HostNode.js';
 
 /**
  * Error tags produced by Host Tree operations.
@@ -60,6 +68,9 @@ const getState = (tree: HostTree): HostTreeState => {
 const freezeProps = (props: HostProps): HostProps => Object.freeze({ ...props });
 
 const freezeEvents = (events: HostEvents): HostEvents => Object.freeze({ ...events });
+
+const freezeServerMethods = (methods: HostServerMethods): HostServerMethods =>
+  Object.freeze(Object.assign(Object.create(null), methods));
 
 const freezeNode = <T extends HostNode>(node: T): T => Object.freeze(node);
 
@@ -214,6 +225,7 @@ export const insert = (tree: HostTree, parentId: HostParentId, subtree: HostSubt
           tagName: current.tagName,
           props: freezeProps(current.props),
           events: freezeEvents(current.events),
+          serverMethods: freezeServerMethods(current.serverMethods ?? {}),
           children: Object.freeze(childIds),
         })
       );
@@ -405,6 +417,30 @@ export const updateProps = (tree: HostTree, nodeId: HostNodeId, props: HostProps
     freezeNode({
       ...node,
       props: freezeProps(props),
+    })
+  );
+};
+
+/**
+ * Replaces the server capabilities retained by an existing host element.
+ *
+ * @param tree The Host Tree to modify.
+ * @param nodeId The element to update.
+ * @param methods The replacement method implementations.
+ */
+export const updateServerMethods = (tree: HostTree, nodeId: HostNodeId, methods: HostServerMethods): void => {
+  const state = getState(tree);
+  const node = state.nodes.get(nodeId);
+
+  if (node === undefined || node.kind !== 'element') {
+    throw makeError('InvalidHostNode', `Host node "${nodeId}" is not an element.`);
+  }
+
+  state.nodes.set(
+    nodeId,
+    freezeNode({
+      ...node,
+      serverMethods: freezeServerMethods(methods),
     })
   );
 };
