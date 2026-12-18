@@ -87,6 +87,14 @@ describe('React Live View client components in Chromium', () => {
       });
 
       expect(await button.textContent()).toBe('Counter: 8');
+
+      // The form handler comes from a client-only hook module. It receives a
+      // real browser React event, so preventDefault keeps the document in place.
+      const initialUrl = page.url();
+      await counter.getByLabel('Client message').fill('hello from the browser');
+      await counter.getByRole('button', { name: 'Send client message' }).click();
+      await expect(counter.getByText('Submitted in browser: hello from the browser')).toBeVisible();
+      expect(page.url()).toBe(initialUrl);
       expect(pageErrors).toEqual([]);
     } finally {
       await page.close();
