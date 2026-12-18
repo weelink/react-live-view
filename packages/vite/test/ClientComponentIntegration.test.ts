@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { createServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import reactLiveView from '../src/index.js';
+import { createIsolatedViteTestServer } from './createIsolatedViteTestServer.js';
 
 interface SnapshotNode {
   readonly id: string;
@@ -29,7 +29,7 @@ const findClientComponents = (nodes: readonly SnapshotNode[]): readonly Snapshot
 
 describe('Client component integration', () => {
   it('serializes client component references and serves their original browser module', async () => {
-    const server = await createServer({
+    const server = await createIsolatedViteTestServer({
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
