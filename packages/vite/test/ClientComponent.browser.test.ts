@@ -93,7 +93,7 @@ describe('React Live View client components in Chromium', () => {
       const initialUrl = page.url();
       await counter.getByLabel('Client message').fill('hello from the browser');
       await counter.getByRole('button', { name: 'Send client message' }).click();
-      await expect(counter.getByText('Submitted in browser: hello from the browser')).toBeVisible();
+      await counter.getByText('Submitted in browser: hello from the browser').waitFor({ state: 'visible' });
       expect(page.url()).toBe(initialUrl);
       expect(pageErrors).toEqual([]);
     } finally {
