@@ -66,6 +66,11 @@ export const createRemoteEventHandler = (
   send: RemoteEventSender
 ): ((event: SyntheticEvent) => void) => {
   return (event) => {
+    // A server-handled form submission must never trigger a native document navigation.
+    if (propName === 'onSubmit') {
+      event.preventDefault();
+    }
+
     const payload = serializeRemoteEvent(propName, event);
 
     send({
@@ -135,7 +140,7 @@ const serializeRemoteEvent = (propName: ReactEventPropName, event: SyntheticEven
         type: 'submit',
         target,
         currentTarget,
-        submitter: submit.submitter == null ? null : serializeTarget(submit.submitter),
+        submitter: serializeOptionalTarget(submit.submitter),
       };
     }
 
@@ -203,4 +208,26 @@ const serializeTarget = (input: unknown): RemoteEventTarget => {
     ...(typeof value.multiple === 'boolean' ? { multiple: value.multiple } : {}),
     ...(selectedValues === undefined ? {} : { selectedValues }),
   };
+};
+
+/**
+ * Serializes an optional event target when it belongs to the Host Tree.
+ * Native submit buttons do not need their own event binding, so they may not
+ * have a Host Tree node identifier. In that case the submitter is omitted.
+ *
+ * @param input The optional native event target.
+ * @returns The serialized target, or null when it is not represented in the Host Tree.
+ */
+const serializeOptionalTarget = (input: unknown): RemoteEventTarget | null => {
+  if (input === null || typeof input !== 'object') {
+    return null;
+  }
+
+  const value = input as EventTargetLike;
+
+  if (value.getAttribute?.('data-rlv-node-id') == null) {
+    return null;
+  }
+
+  return serializeTarget(input);
 };
