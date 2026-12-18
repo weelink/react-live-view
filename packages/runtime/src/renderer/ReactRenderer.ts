@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from 'react';
 import ReactReconciler from 'react-reconciler';
 import type { RemoteEventPayload } from '../protocol/RemoteEventSchema.js';
+import { CLIENT_COMPONENT_TAG } from '../internal/ClientComponentReference.js';
 import { LocationStoreContext, NavigationCommandContext } from '../navigation/LocationContext.js';
 import type { LocationStore } from '../navigation/LocationStore.js';
 import type { ReducerBindingRegistryService } from '../sync-reducer/ReducerBindingRegistry.js';
@@ -36,6 +37,11 @@ export type EventDispatchResult =
       readonly dispatched: false;
       readonly reason: 'invalid-binding' | 'missing-node' | 'missing-handler' | 'invalid-event';
     };
+
+/** Result of resolving an explicit Client Component server capability. */
+export type ServerCallDispatchResult =
+  | { readonly dispatched: true; readonly result: unknown }
+  | { readonly dispatched: false; readonly reason: 'missing-node' | 'missing-method' };
 
 /**
  * Options accepted when creating a React renderer.
@@ -98,6 +104,12 @@ export interface ReactRenderer {
    * why dispatch was ignored.
    */
   dispatchEvent(bindingId: string, event: RemoteEventPayload): EventDispatchResult;
+
+  /** Invokes a server capability retained by the current Client Component Host Tree node. */
+  dispatchServerCall(nodeId: string, method: string, args: readonly unknown[]): ServerCallDispatchResult;
+
+  /** Checks whether a capability is still committed on its originating node. */
+  hasServerMethod(nodeId: string, method: string): boolean;
 
   /** Unmounts the React root and removes its committed Host Tree nodes. */
   unmount(): void;
@@ -257,6 +269,42 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
     };
   };
 
+  const dispatchServerCall = (
+    nodeId: string,
+    method: string,
+    args: readonly unknown[]
+  ): ServerCallDispatchResult => {
+    const node = getNode(tree, nodeId as HostNodeId);
+
+    if (node === undefined || node.kind !== 'element' || node.tagName !== CLIENT_COMPONENT_TAG) {
+      return { dispatched: false, reason: 'missing-node' };
+    }
+
+    const handler = node.serverMethods?.[method];
+
+    if (typeof handler !== 'function' || !Object.hasOwn(node.serverMethods, method)) {
+      return { dispatched: false, reason: 'missing-method' };
+    }
+
+    return {
+      dispatched: true,
+      result: reconciler.flushSyncFromReconciler(() => handler(...args)),
+    };
+  };
+
+  const hasServerMethod = (nodeId: string, method: string): boolean => {
+    const node = getNode(tree, nodeId as HostNodeId);
+
+    return (
+      node !== undefined &&
+      node.kind === 'element' &&
+      node.tagName === CLIENT_COMPONENT_TAG &&
+      node.serverMethods !== undefined &&
+      Object.hasOwn(node.serverMethods, method) &&
+      typeof node.serverMethods[method] === 'function'
+    );
+  };
+
   const unmount = (): void => {
     reconciler.updateContainerSync(null, root, null, null);
     reconciler.flushSyncWork();
@@ -265,6 +313,8 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
   return {
     render,
     dispatchEvent,
+    dispatchServerCall,
+    hasServerMethod,
     unmount,
     getHostTree: () => tree,
   };
