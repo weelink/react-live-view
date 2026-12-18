@@ -280,9 +280,15 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
       return { dispatched: false, reason: 'missing-node' };
     }
 
-    const handler = node.serverMethods?.[method];
+    const serverMethods = node.serverMethods;
 
-    if (typeof handler !== 'function' || !Object.hasOwn(node.serverMethods, method)) {
+    if (serverMethods === undefined || !Object.hasOwn(serverMethods, method)) {
+      return { dispatched: false, reason: 'missing-method' };
+    }
+
+    const handler = serverMethods[method];
+
+    if (typeof handler !== 'function') {
       return { dispatched: false, reason: 'missing-method' };
     }
 
