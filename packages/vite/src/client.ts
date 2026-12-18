@@ -525,15 +525,42 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         }
 
         let messageType: unknown;
+        let parsedMessage: Record<string, unknown> | undefined;
 
         try {
           const parsed: unknown = JSON.parse(event.data);
 
           if (parsed !== null && typeof parsed === 'object') {
-            messageType = (parsed as Record<string, unknown>).type;
+            parsedMessage = parsed as Record<string, unknown>;
+            messageType = parsedMessage.type;
           }
         } catch {
           // HostTreeClient reports malformed protocol messages.
+        }
+
+        if (messageType === 'navigation-command' && parsedMessage !== undefined) {
+          const to = parsedMessage.to;
+          const replace = parsedMessage.replace;
+
+          if (typeof to !== 'string' || typeof replace !== 'boolean' || !to.startsWith('/') || to.startsWith('//')) {
+            reportError(new Error('The server sent an invalid navigation command.'));
+            return;
+          }
+
+          const destination = new URL(to, window.location.href);
+          if (destination.origin !== window.location.origin) {
+            reportError(new Error('The server sent a cross-origin navigation command.'));
+            return;
+          }
+
+          if (replace) {
+            window.history.replaceState(null, '', destination);
+          } else {
+            window.history.pushState(null, '', destination);
+          }
+
+          sendNavigationLocation();
+          return;
         }
 
         const currentClient = client;
