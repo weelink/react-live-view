@@ -59,7 +59,7 @@ This is deliberately not a general-purpose RPC registry:
 
 The browser sends a `client-call` request containing its call ID, originating Client Component node ID, granted method name and arguments. The server replies with a matching `client-call-result` containing exactly one of a serializable result or a sanitized error.
 
-The protocol decoder validates message shape, method names, node/call ID bounds, and a maximum of 32 arguments. Each protocol message is limited to 1 MiB. The browser also limits the number of outstanding calls to 64. Server results are checked against the same 1 MiB message limit before they are queued for transport.
+The protocol decoder validates message shape, method names, node/call ID bounds, and a maximum of 32 arguments. Each protocol message is limited to 1 MiB. The browser also limits the number of outstanding calls to 64. Server results are checked against the same 1 MiB message limit before they are queued for transport. Call arguments are untrusted browser input; server capability implementations must validate and authorize them rather than relying on TypeScript types.
 
 The Session is selected by the WebSocket connection, as with `client-event`; a call does not carry a Session ID. The server resolves `nodeId + method` against the current committed Host Tree. Missing nodes, non-client-component nodes, unknown methods, malformed arguments, and stale connection leases cannot invoke application code.
 
