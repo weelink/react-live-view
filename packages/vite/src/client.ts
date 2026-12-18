@@ -310,6 +310,53 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
     Effect.runFork(Scope.close(scope, Exit.void));
   };
 
+  const sendNavigationLocation = (): void => {
+    try {
+      transport.send({
+        protocolVersion: PROTOCOL_VERSION,
+        type: 'navigation-location',
+        pathname: window.location.pathname,
+        search: window.location.search,
+      });
+    } catch (cause) {
+      reportSyncError(cause);
+    }
+  };
+
+  const handleNavigationClick = (event: MouseEvent): void => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      return;
+    }
+
+    const anchor = target.closest('a[href]');
+    if (!(anchor instanceof HTMLAnchorElement) || anchor.target !== '' || anchor.hasAttribute('download')) {
+      return;
+    }
+
+    const destination = new URL(anchor.href, window.location.href);
+    if (destination.origin !== window.location.origin || destination.hash !== window.location.hash) {
+      return;
+    }
+
+    event.preventDefault();
+    window.history.pushState(null, '', destination);
+    sendNavigationLocation();
+  };
+
+  const handlePopState = (): void => sendNavigationLocation();
+
   const transport = {
     send: (message: Parameters<typeof encodeProtocolMessageJson>[0]) => {
       const socket = activeSocket;
@@ -511,6 +558,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         ) {
           connectionReady = true;
           retryAttempt = 0;
+          sendNavigationLocation();
 
           if (isReconnect) {
             currentClient.reconcileSyncBindings();
@@ -587,6 +635,13 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         sockets.clear();
       })
     );
+
+    window.addEventListener('popstate', handlePopState);
+    document.addEventListener('click', handleNavigationClick);
+    yield* Scope.addFinalizer(scope, Effect.sync(() => {
+      window.removeEventListener('popstate', handlePopState);
+      document.removeEventListener('click', handleNavigationClick);
+    }));
 
     // Create the registry once for the lifetime of this browser Session.
     const syncBindingRegistry = yield* Scope.provide(scope)(SyncBindingRegistry.make);
