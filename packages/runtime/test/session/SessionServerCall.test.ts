@@ -180,4 +180,55 @@ describe('Session.dispatchServerCall', () => {
       await Effect.runPromise(Effect.scoped(Effect.provide(program, SessionFactory.layer)));
     });
   });
+  it('returns a sanitized error when the capability result exceeds the protocol size limit', async () => {
+    const messages: SessionServerMessage[] = [];
+    const reportedErrors: unknown[] = [];
+
+    const program = Effect.gen(function* () {
+      const factory = yield* SessionFactory;
+      const session = yield* factory.make('session-test' as SessionId);
+      const lease = session.attachConnection(makeConnection(messages));
+
+      act(() => {
+        session.renderer.render(
+          createElement(ClientReference, {
+            server: {
+              submit: () => 'x'.repeat(1_048_576),
+            },
+          })
+        );
+      });
+
+      const [nodeId] = getRootChildren(session.renderer.getHostTree());
+      expect(nodeId).toBeDefined();
+
+      yield* session.dispatchServerCall(makeCall(nodeId!, 'call-large'), lease);
+
+      const result = yield* Effect.tryPromise({
+        try: () => waitForResult(messages, 'call-large'),
+        catch: (error) => error,
+      });
+
+      expect(result).toMatchObject({
+        type: 'client-call-result',
+        callId: 'call-large',
+        error: { message: 'Server capability call failed.' },
+      });
+      expect(reportedErrors).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.provide(
+            program,
+            SessionFactory.layerWithErrorReporter((_message, error) => {
+              reportedErrors.push(error);
+            })
+          )
+        )
+      );
+    });
+  });
+
 });
