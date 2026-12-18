@@ -1,4 +1,5 @@
-import type { HostEvents, HostNodeId, HostProps } from './HostNode.js';
+import type { HostEvents, HostNodeId, HostProps, HostServerMethods } from './HostNode.js';
+import { CLIENT_COMPONENT_TAG } from '../internal/ClientComponentReference.js';
 import { makeHostNodeId } from './HostNode.js';
 import type { HostTree } from './HostTree.js';
 
@@ -14,6 +15,7 @@ export interface HostElementInstance {
   readonly tagName: string;
   props: HostProps;
   events: HostEvents;
+  serverMethods: HostServerMethods;
   readonly children: HostChildInstance[];
   parent: HostParentInstance | null;
 }
@@ -71,7 +73,10 @@ export const makeHostElementInstance = (
   tagName: string,
   props: Readonly<Record<string, unknown>>
 ): HostElementInstance => {
-  const { hostProps, hostEvents } = splitHostProps(props);
+  const { hostProps, hostEvents, hostServerMethods } = splitHostProps(
+    props,
+    tagName === CLIENT_COMPONENT_TAG
+  );
 
   return {
     id: makeHostNodeId(),
@@ -79,6 +84,7 @@ export const makeHostElementInstance = (
     tagName,
     props: hostProps,
     events: hostEvents,
+    serverMethods: hostServerMethods,
     children: [],
     parent: null,
   };
@@ -107,12 +113,21 @@ export const makeHostTextInstance = (text: string): HostTextInstance => ({
  * @returns The serializable host props and opaque event handlers.
  */
 export const splitHostProps = (
-  props: Readonly<Record<string, unknown>>
-): { readonly hostProps: HostProps; readonly hostEvents: HostEvents } => {
+  props: Readonly<Record<string, unknown>>,
+  isClientComponent = false
+): {
+  readonly hostProps: HostProps;
+  readonly hostEvents: HostEvents;
+  readonly hostServerMethods: HostServerMethods;
+} => {
   const hostProps: Record<string, unknown> = {};
   const hostEvents: Record<string, unknown> = {};
+  const hostServerMethods = isClientComponent ? normalizeServerMethods(props.server) : Object.freeze({});
 
   for (const [name, value] of Object.entries(props)) {
+    if (isClientComponent && name === 'server') {
+      continue;
+    }
     if (name === 'children' || name === 'key' || name === 'ref') {
       continue;
     }
@@ -125,7 +140,42 @@ export const splitHostProps = (
     hostProps[name] = value;
   }
 
-  return { hostProps, hostEvents };
+  return { hostProps, hostEvents, hostServerMethods };
+};
+
+/**
+ * Validates and copies the explicit server capability map on a Client Component.
+ */
+const normalizeServerMethods = (value: unknown): HostServerMethods => {
+  const methods: Record<string, (...args: readonly unknown[]) => unknown> = Object.create(null);
+
+  if (value === undefined) {
+    return Object.freeze(methods);
+  }
+
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new TypeError('The Client Component "server" prop must be a plain object of functions.');
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError('The Client Component "server" prop must be a plain object of functions.');
+  }
+
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)) {
+      throw new TypeError('Client Component server method names must be valid identifiers.');
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'function') {
+      throw new TypeError(`Client Component server method "${key}" must be a function value.`);
+    }
+
+    methods[key] = descriptor.value as (...args: readonly unknown[]) => unknown;
+  }
+
+  return Object.freeze(methods);
 };
 
 /**
@@ -203,10 +253,14 @@ export const updateHostElementProps = (
   instance: HostElementInstance,
   props: Readonly<Record<string, unknown>>
 ): void => {
-  const { hostProps, hostEvents } = splitHostProps(props);
+  const { hostProps, hostEvents, hostServerMethods } = splitHostProps(
+    props,
+    instance.tagName === CLIENT_COMPONENT_TAG
+  );
 
   instance.props = hostProps;
   instance.events = hostEvents;
+  instance.serverMethods = hostServerMethods;
 };
 
 /**

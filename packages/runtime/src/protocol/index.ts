@@ -17,6 +17,8 @@ export {
   TextNodeSnapshotSchema,
 } from './HostTreeSchema.js';
 export type {
+  ClientCallMessage,
+  ClientCallResultMessage,
   ClientEventMessage,
   HostTreeCommitMessage,
   HostTreeMutation,
@@ -27,6 +29,8 @@ export type {
   SyncBindingReconcileMessage,
 } from './MessageSchema.js';
 export {
+  ClientCallMessageSchema,
+  ClientCallResultMessageSchema,
   ClientEventMessageSchema,
   decodeProtocolMessage,
   HostTreeCommitMessageSchema,

@@ -189,4 +189,65 @@ describe('ProtocolMessageSchema', () => {
 
     expect(result.ok).toBe(false);
   });
+  it('decodes an explicit Client Component server call', () => {
+    const result = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-call',
+      callId: 'call-1',
+      nodeId: 'node-1',
+      method: 'submit',
+      args: ['hello', { priority: 1 }],
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a client call with an invalid method or excessive arguments', () => {
+    const invalidMethod = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-call',
+      callId: 'call-1',
+      nodeId: 'node-1',
+      method: 'not-valid!',
+      args: [],
+    });
+    const tooManyArguments = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-call',
+      callId: 'call-2',
+      nodeId: 'node-1',
+      method: 'submit',
+      args: Array.from({ length: 33 }, () => null),
+    });
+
+    expect(invalidMethod.ok).toBe(false);
+    expect(tooManyArguments.ok).toBe(false);
+  });
+
+  it('decodes mutually exclusive client call result shapes', () => {
+    const success = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-call-result',
+      callId: 'call-1',
+      result: { id: 'message-1' },
+    });
+    const failure = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-call-result',
+      callId: 'call-2',
+      error: { message: 'Server capability call failed.' },
+    });
+    const ambiguous = decodeProtocolMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-call-result',
+      callId: 'call-3',
+      result: null,
+      error: { message: 'Unexpected additional result field.' },
+    });
+
+    expect(success.ok).toBe(true);
+    expect(failure.ok).toBe(true);
+    expect(ambiguous.ok).toBe(false);
+  });
+
 });

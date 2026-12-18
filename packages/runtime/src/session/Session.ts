@@ -1,6 +1,7 @@
 import type { Effect, Scope } from 'effect';
 
 import type {
+  ClientCallMessage,
   ClientEventMessage,
   SyncBindingProposeMessage,
   SyncBindingPublishMessage,
@@ -111,6 +112,13 @@ export interface Session {
    * handler work in the Session scope.
    */
   readonly dispatchEvent: (message: ClientEventMessage, lease: SessionConnectionLease) => Effect.Effect<void>;
+
+  /**
+   * Invokes a server capability granted to a Client Component in this Session.
+   * The call's asynchronous work is started in the Session scope and does not
+   * block processing of subsequent transport messages.
+   */
+  readonly dispatchServerCall: (message: ClientCallMessage, lease: SessionConnectionLease) => Effect.Effect<void>;
 
   /**
    * Registers a browser-owned binding as a replica in this Session.

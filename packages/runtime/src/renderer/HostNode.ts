@@ -34,6 +34,12 @@ export type HostProps = Readonly<Record<string, unknown>>;
  */
 export type HostEvents = Readonly<Record<string, unknown>>;
 
+/** A server capability exposed by a Client Component. */
+export type HostServerMethod = (...args: readonly unknown[]) => unknown;
+
+/** Server capability implementations retained by the server Host Tree. */
+export type HostServerMethods = Readonly<Record<string, HostServerMethod>>;
+
 /**
  * A host element such as `div`, `button`, or `html`.
  */
@@ -43,6 +49,8 @@ export interface HostElementNode {
   readonly tagName: string;
   readonly props: HostProps;
   readonly events: HostEvents;
+  /** Server-side callable capabilities for an internal Client Component node. */
+  readonly serverMethods?: HostServerMethods;
   readonly children: readonly HostNodeId[];
 }
 
@@ -78,6 +86,7 @@ export interface HostSubtreeElement {
   readonly tagName: string;
   readonly props: HostProps;
   readonly events: HostEvents;
+  readonly serverMethods?: HostServerMethods;
   readonly children: readonly HostSubtree[];
 }
 

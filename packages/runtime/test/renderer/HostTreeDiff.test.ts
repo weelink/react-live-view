@@ -296,4 +296,41 @@ describe('diffHostTreeSnapshots', () => {
 
     expect(() => diffHostTreeSnapshots(makeSnapshot(), snapshot)).toThrow(HostTreeDiffError);
   });
+  it('updates granted server method names without serializing implementations', () => {
+    const previous: HostTreeSnapshot = {
+      root: [
+        {
+          id: 'client-1',
+          type: 'client-component',
+          componentId: 'rlv-client:Composer.tsx#default',
+          props: {},
+          serverMethods: ['submit'],
+          children: [],
+        },
+      ],
+    };
+    const next: HostTreeSnapshot = {
+      root: [
+        {
+          id: 'client-1',
+          type: 'client-component',
+          componentId: 'rlv-client:Composer.tsx#default',
+          props: {},
+          serverMethods: [],
+          children: [],
+        },
+      ],
+    };
+
+    expect(diffHostTreeSnapshots(previous, next)).toEqual([
+      {
+        type: 'update',
+        nodeId: 'client-1',
+        set: {},
+        remove: [],
+        serverMethods: [],
+      },
+    ]);
+  });
+
 });

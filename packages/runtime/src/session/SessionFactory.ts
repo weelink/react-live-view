@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Context, Effect, Layer, Option, Queue, Scope } from 'effect';
 
 import type {
+  ClientCallMessage,
+  ClientCallResultMessage,
   ClientEventMessage,
   SyncBindingProposeMessage,
   SyncBindingPublishMessage,
@@ -10,6 +12,8 @@ import type {
   SyncBindingUnregisterMessage,
 } from '../protocol/MessageSchema.js';
 import { PROTOCOL_VERSION } from '../protocol/MessageSchema.js';
+import { encodeProtocolMessageJson } from '../protocol/ProtocolCodec.js';
+import type { SerializableValue } from '../protocol/HostTreeSchema.js';
 import type { HostTree } from '../renderer/HostTree.js';
 import { diffHostTreeSnapshots } from '../renderer/HostTreeDiff.js';
 import type { HostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
@@ -31,6 +35,8 @@ interface ActiveConnection {
 }
 
 type ErrorReporter = (message: string, error: unknown) => void;
+
+const MAX_PROTOCOL_MESSAGE_BYTES = 1_048_576;
 
 const createBindingRegisterMessage = (binding: SyncBindingLifecycle): SyncBindingRegisterMessage => {
   const snapshot = binding.getSnapshot();
@@ -158,6 +164,45 @@ export class SessionFactory extends Context.Service<
                 );
                 Effect.runFork(active.connection.close());
               }
+            };
+
+            const sendClientCallError = (active: ActiveConnection, callId: string): void => {
+              const message: ClientCallResultMessage = {
+                protocolVersion: PROTOCOL_VERSION,
+                type: 'client-call-result',
+                callId,
+                error: { message: 'Server capability call failed.' },
+              };
+
+              sendToConnection(active, message);
+            };
+
+            const sendClientCallResult = (active: ActiveConnection, callId: string, value: unknown): void => {
+              const message: ClientCallResultMessage = {
+                protocolVersion: PROTOCOL_VERSION,
+                type: 'client-call-result',
+                callId,
+                result: (value === undefined ? null : value) as SerializableValue,
+              };
+              const encoded = encodeProtocolMessageJson(message);
+
+              if (!encoded.ok) {
+                reportError('A Client Component server capability returned a non-serializable result.', encoded.error);
+                sendClientCallError(active, callId);
+                return;
+              }
+
+              const resultBytes = new TextEncoder().encode(encoded.value).byteLength;
+              if (resultBytes > MAX_PROTOCOL_MESSAGE_BYTES) {
+                reportError(
+                  'A Client Component server capability returned a result that exceeds the protocol message limit.',
+                  new Error(`The result exceeds ${MAX_PROTOCOL_MESSAGE_BYTES} bytes.`)
+                );
+                sendClientCallError(active, callId);
+                return;
+              }
+
+              sendToConnection(active, message);
             };
 
             const createSnapshotMessage = (): SessionServerMessage => ({
@@ -375,6 +420,64 @@ export class SessionFactory extends Context.Service<
               closeConnection(active.connection, reportError);
             };
 
+            const dispatchServerCall = (message: ClientCallMessage, lease: SessionConnectionLease): Effect.Effect<void> =>
+              Effect.gen(function* () {
+                const active = activeConnection;
+
+                if (active === undefined || active.lease !== lease) {
+                  return;
+                }
+
+                let invocation: ReturnType<typeof renderer.dispatchServerCall>;
+
+                try {
+                  invocation = renderer.dispatchServerCall(message.nodeId, message.method, message.args);
+                } catch (error) {
+                  reportError('Unhandled error in a Client Component server capability.', error);
+                  sendClientCallError(active, message.callId);
+                  return;
+                }
+
+                if (!invocation.dispatched) {
+                  sendClientCallError(active, message.callId);
+                  return;
+                }
+
+                // Application work is supervised by the Session scope but does
+                // not hold up the ordered inbound connection loop.
+                const callFiber = Effect.tryPromise({
+                  try: () => Promise.resolve(invocation.result),
+                  catch: (error) => error,
+                }).pipe(
+                  Effect.flatMap((result) =>
+                    Effect.sync(() => {
+                      if (activeConnection !== active) {
+                        return;
+                      }
+
+                      // A component may have unmounted or had its capability
+                      // removed while the asynchronous application work ran.
+                      if (!renderer.hasServerMethod(message.nodeId, message.method)) {
+                        sendClientCallError(active, message.callId);
+                        return;
+                      }
+
+                      sendClientCallResult(active, message.callId, result);
+                    })
+                  ),
+                  Effect.catch((error) =>
+                    Effect.sync(() => {
+                      reportError('Unhandled error in a Client Component server capability.', error);
+                      if (activeConnection === active) {
+                        sendClientCallError(active, message.callId);
+                      }
+                    })
+                  )
+                );
+
+                yield* Effect.forkIn(callFiber, scope, { startImmediately: true });
+              });
+
             const registerRemoteSyncBinding = (
               message: SyncBindingRegisterMessage,
               lease: SessionConnectionLease
@@ -557,6 +660,7 @@ export class SessionFactory extends Context.Service<
               detachConnection,
               sendSnapshot,
               dispatchEvent,
+              dispatchServerCall,
               registerRemoteSyncBinding,
               unregisterRemoteSyncBinding,
               proposeSyncBindingValue,

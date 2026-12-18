@@ -300,16 +300,69 @@ Current boundary behavior:
 - Default and named exports are supported.
 - Props crossing the boundary must be serializable.
 - Server-rendered `children` are preserved and passed to the Client Component.
-- Functions and callbacks cannot cross the boundary.
+- Ordinary function-valued props and callbacks cannot cross the boundary. The explicit `server` capability prop described below is the supported exception.
 - The Client Component module and its transitive imports execute in the browser. Hooks and helpers imported by a Client Component therefore run in the browser too; they do not need a separate directive when they are only part of that client module graph.
 - Event handlers declared by a Client Component receive normal browser React events. Calling `event.preventDefault()` in those handlers is valid.
 - Event handlers declared by Server Components are different: they run on the server after event serialization and receive a remote event payload, not a browser `SyntheticEvent`. Browser-only methods such as `preventDefault()` are not available there.
 
 A module marked `"use client"` is a client entry boundary, not a way to call a client hook from a Server Component. If a component uses a client-only hook, that component must itself be part of the Client Component module graph.
 
-Server functions and callbacks are not passed across this boundary. An explicit remote server-action API is not implemented yet; use server-owned event handlers for server work until that API exists.
-
 Both development and production builds support the Client Component boundary.
+
+### Calling explicit server capabilities
+
+A Server Component can grant a Client Component a small set of asynchronous server capabilities through the special `server` prop. The function implementations stay in the Session's server-side React tree; only method names are projected to the browser.
+
+```tsx
+// Server Component
+<ClientComposer
+  server={{
+    submit: async (draft: string) => {
+      const message = await saveMessage(draft);
+      return { id: message.id };
+    },
+  }}
+/>
+```
+
+The Client Component receives callable browser proxies:
+
+```tsx
+'use client';
+
+import { useState, type FormEvent } from 'react';
+
+interface ClientComposerProps {
+  readonly server: {
+    readonly submit: (draft: string) => Promise<{ readonly id: string }>;
+  };
+}
+
+export default function ClientComposer({ server }: ClientComposerProps) {
+  const [draft, setDraft] = useState('');
+  const [savedId, setSavedId] = useState('');
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const result = await server.submit(draft);
+    setSavedId(result.id);
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input value={draft} onChange={(event) => setDraft(event.currentTarget.value)} />
+      <button type="submit">Save</button>
+      {savedId ? <output>{savedId}</output> : null}
+    </form>
+  );
+}
+```
+
+The method map is explicit and scoped to the rendering Client Component node. It is not a general RPC registry: the browser cannot select an arbitrary server function, and each call is resolved against the current Session Host Tree and active connection lease.
+
+Call arguments and successful results must be JSON-serializable. Treat all arguments as untrusted browser input: TypeScript types do not replace server-side validation or authorization. A call may contain at most 32 arguments, and each protocol message is limited to 1 MiB. The browser allows at most 64 outstanding calls. Server work may overlap; calls are not automatically serialized, cancelled, retried, or replayed after reconnect. Pending browser promises reject on disconnect, component removal, or removal of the granted method. Server errors are returned as sanitized errors while the original error is reported by the server runtime.
+
+This capability API does not change `useSyncState`, `useSyncReducer`, or ordinary Server Component event handlers.
 
 ## Synchronized state
 

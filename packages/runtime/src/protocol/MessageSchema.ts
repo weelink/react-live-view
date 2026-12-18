@@ -44,6 +44,40 @@ export const ClientEventMessageSchema = Schema.Struct({
   event: RemoteEventSchema,
 });
 
+/** Requests one explicitly granted server capability from a Client Component. */
+export const ClientCallMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('client-call'),
+  callId: Schema.String,
+  nodeId: Schema.String,
+  method: Schema.String,
+  args: Schema.Array(SerializableValueSchema),
+});
+
+/** Successful result of a Client Component server capability call. */
+const ClientCallSuccessMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('client-call-result'),
+  callId: Schema.String,
+  result: SerializableValueSchema,
+});
+
+/** Sanitized failure result of a Client Component server capability call. */
+const ClientCallErrorMessageSchema = Schema.Struct({
+  ...ProtocolFields,
+  type: Schema.Literal('client-call-result'),
+  callId: Schema.String,
+  error: Schema.Struct({
+    message: Schema.String,
+  }),
+});
+
+/** A server-to-browser result for a previously issued client call. */
+export const ClientCallResultMessageSchema = Schema.Union([
+  ClientCallSuccessMessageSchema,
+  ClientCallErrorMessageSchema,
+]);
+
 /** A complete Host Tree snapshot sent by the server. */
 export const HostTreeSnapshotMessageSchema = Schema.Struct({
   ...ProtocolFields,
@@ -87,6 +121,7 @@ export const UpdateMutationSchema = Schema.Struct({
   set: Schema.Record(Schema.String, SerializableValueSchema),
   remove: Schema.Array(Schema.String),
   events: Schema.optionalKey(Schema.Array(EventBindingSchema)),
+  serverMethods: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 /** Replaces the value of an existing text node. */
@@ -189,6 +224,8 @@ export const SyncBindingReconcileMessageSchema = Schema.Struct({
  */
 export const ProtocolMessageSchema = Schema.Union([
   ClientEventMessageSchema,
+  ClientCallMessageSchema,
+  ClientCallResultMessageSchema,
   NavigationCommandMessageSchema,
   NavigationLocationMessageSchema,
   HostTreeSnapshotMessageSchema,
@@ -213,6 +250,12 @@ export type NavigationLocationMessage = typeof NavigationLocationMessageSchema.T
 
 /** A browser-to-server event message. */
 export type ClientEventMessage = typeof ClientEventMessageSchema.Type;
+
+/** A browser-to-server request for a server capability. */
+export type ClientCallMessage = typeof ClientCallMessageSchema.Type;
+
+/** A server-to-browser result for a server capability call. */
+export type ClientCallResultMessage = typeof ClientCallResultMessageSchema.Type;
 
 /** A server-to-browser Host Tree snapshot message. */
 export type HostTreeSnapshotMessage = typeof HostTreeSnapshotMessageSchema.Type;
@@ -273,6 +316,35 @@ export const decodeProtocolMessage = (input: unknown): ProtocolDecodeResult<Prot
   }
 
   const message = decoded.success;
+
+  if (message.type === 'client-call') {
+    if (
+      message.callId.length === 0 ||
+      message.callId.length > 128 ||
+      message.nodeId.length === 0 ||
+      message.nodeId.length > 128 ||
+      !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(message.method) ||
+      message.args.length > 32
+    ) {
+      return {
+        ok: false,
+        error: new Error('Invalid client call envelope.'),
+      };
+    }
+  }
+
+  if (message.type === 'client-call-result') {
+    if (
+      message.callId.length === 0 ||
+      message.callId.length > 128 ||
+      ('error' in message && message.error.message.length > 512)
+    ) {
+      return {
+        ok: false,
+        error: new Error('Invalid client call result envelope.'),
+      };
+    }
+  }
 
   if (message.type === 'host-tree-commit') {
     for (const mutation of message.mutations) {

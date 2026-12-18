@@ -153,9 +153,22 @@ A Server Component can import and render this component like an ordinary React c
 
 The Client Component module and its transitive imports execute in the browser. Hooks and helpers imported by a Client Component therefore run in the browser too. Its event handlers receive normal browser React events, including `preventDefault()`. By contrast, handlers on Server Components receive serialized remote event payloads, not browser events.
 
-The current implementation supports default and named exports. Props must be serializable across the server/client boundary. Server-rendered `children` are preserved, but functions and callbacks are not passed across the boundary. An explicit remote server-action API is not implemented yet.
+The current implementation supports default and named exports. Ordinary props must be serializable across the server/client boundary. Server-rendered `children` are preserved. For explicit server work, a Server Component can grant a Client Component a small set of asynchronous capabilities through its special `server` prop:
 
-See the [`@react-live-view/vite` documentation](packages/vite/README.md) for details.
+```tsx
+<ClientComposer
+  server={{
+    submit: async (draft: string) => {
+      const message = await saveMessage(draft);
+      return { id: message.id };
+    },
+  }}
+/>
+```
+
+The Client Component calls `await server.submit(draft)` from its browser-side event handler. Only the declared method names cross the boundary; the original functions remain in the server Session. Arguments and results must be JSON-serializable. Calls use the current Session connection, are not replayed after reconnect, and do not change the semantics of `useSyncState` or `useSyncReducer`.
+
+See the [`@react-live-view/vite` documentation](packages/vite/README.md#calling-explicit-server-capabilities) for the full API and limits.
 
 ## Synchronized state
 

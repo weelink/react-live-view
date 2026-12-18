@@ -440,14 +440,23 @@ const appendNodeUpdates = (previous: SnapshotIndex, next: SnapshotIndex, mutatio
       nextNode.type === 'element' &&
       previousNode.type === 'element' &&
       !deepEqual(previousNode.events, nextNode.events);
+    const nextServerMethods =
+      nextNode.type === 'client-component' ? [...(nextNode.serverMethods ?? [])] : undefined;
+    const previousServerMethods =
+      previousNode.type === 'client-component' ? [...(previousNode.serverMethods ?? [])] : undefined;
+    const serverMethodsChanged =
+      nextServerMethods !== undefined &&
+      previousServerMethods !== undefined &&
+      !deepEqual(previousServerMethods, nextServerMethods);
 
-    if (Object.keys(set).length > 0 || remove.length > 0 || eventsChanged) {
+    if (Object.keys(set).length > 0 || remove.length > 0 || eventsChanged || serverMethodsChanged) {
       mutations.push({
         type: 'update',
         nodeId,
         set,
         remove,
         ...(eventsChanged && nextNode.type === 'element' ? { events: nextNode.events } : {}),
+        ...(serverMethodsChanged && nextServerMethods !== undefined ? { serverMethods: nextServerMethods } : {}),
       });
     }
   }

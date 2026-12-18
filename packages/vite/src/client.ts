@@ -1,5 +1,7 @@
 import type { SerializableValue, SyncBindingCommit, SyncBindingId } from '@react-live-view/runtime/client';
 import {
+  type ClientCallMessage,
+  type ClientCallResultMessage,
   type ClientEventMessage,
   encodeProtocolMessageJson,
   HostTreeClient,
@@ -54,6 +56,14 @@ interface BootstrapPayload {
 const RETRY_DELAYS = [250, 500, 1_000, 2_000] as const;
 const MAX_PROTOCOL_MESSAGE_BYTES = 1_048_576;
 const MAX_BUFFERED_AMOUNT_BYTES = 1_048_576;
+const MAX_PENDING_CLIENT_CALLS = 64;
+
+interface PendingClientCall {
+  readonly nodeId: string;
+  readonly method: string;
+  readonly resolve: (value: SerializableValue) => void;
+  readonly reject: (error: Error) => void;
+}
 /**
  * Returns an identifier for this JavaScript browser runtime.
  *
@@ -74,6 +84,13 @@ const getClientInstanceId = (): string => {
   }
 
   return clientWindow.__reactLiveViewClientInstanceId;
+};
+
+const createCallId = (): string => {
+  const randomBytes = new Uint8Array(16);
+  window.crypto.getRandomValues(randomBytes);
+
+  return Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
 const browserInfo = (message: string): void => {
@@ -292,6 +309,45 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
   const bootstrap = readBootstrapPayload();
   const bootstrapScriptContent = document.getElementById('rlv-bootstrap')?.textContent ?? '';
   const store = new HostTreeStore(bootstrap.hostTree);
+  const pendingClientCalls = new Map<string, PendingClientCall>();
+
+  const hasServerCapability = (nodeId: string, method: string): boolean => {
+    const visit = (nodes: HostTreeSnapshot['root']): boolean => {
+      for (const node of nodes) {
+        if (
+          node.type === 'client-component' &&
+          node.id === nodeId &&
+          (node.serverMethods ?? []).includes(method)
+        ) {
+          return true;
+        }
+
+        if (node.type !== 'text' && visit(node.children)) {
+          return true;
+        }
+      }
+
+      return false;
+    };
+
+    return visit(store.getSnapshot().root);
+  };
+
+  const rejectAllClientCalls = (reason: Error): void => {
+    for (const pending of pendingClientCalls.values()) {
+      pending.reject(reason);
+    }
+    pendingClientCalls.clear();
+  };
+
+  const rejectStaleClientCalls = (): void => {
+    for (const [callId, pending] of pendingClientCalls) {
+      if (!hasServerCapability(pending.nodeId, pending.method)) {
+        pendingClientCalls.delete(callId);
+        pending.reject(new Error('The Client Component server capability is no longer available.'));
+      }
+    }
+  };
 
   const webSocketPath = options.webSocketPath ?? '/__rlv/ws';
   const clientId = getClientInstanceId();
@@ -381,6 +437,62 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
       socket.send(encoded.value);
     },
+  };
+
+  const callServerCapability = (
+    nodeId: string,
+    method: string,
+    args: readonly SerializableValue[]
+  ): Promise<SerializableValue> => {
+    if (!hasServerCapability(nodeId, method)) {
+      return Promise.reject(new Error('The Client Component server capability is no longer available.'));
+    }
+
+    if (pendingClientCalls.size >= MAX_PENDING_CLIENT_CALLS) {
+      return Promise.reject(new Error('Too many Client Component server calls are pending.'));
+    }
+
+    const callId = createCallId();
+    const message: ClientCallMessage = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: 'client-call',
+      callId,
+      nodeId,
+      method,
+      args,
+    };
+
+    return new Promise<SerializableValue>((resolve, reject) => {
+      pendingClientCalls.set(callId, { nodeId, method, resolve, reject });
+
+      try {
+        transport.send(message);
+      } catch (cause) {
+        pendingClientCalls.delete(callId);
+        reject(cause instanceof Error ? cause : new Error('The Client Component server call could not be sent.'));
+      }
+    });
+  };
+
+  const handleClientCallResult = (message: ClientCallResultMessage): void => {
+    const pending = pendingClientCalls.get(message.callId);
+
+    if (pending === undefined) {
+      return;
+    }
+
+    pendingClientCalls.delete(message.callId);
+
+    if (!hasServerCapability(pending.nodeId, pending.method)) {
+      pending.reject(new Error('The Client Component server capability is no longer available.'));
+      return;
+    }
+
+    if ('error' in message) {
+      pending.reject(new Error(message.error.message));
+    } else {
+      pending.resolve(message.result);
+    }
   };
 
   /**
@@ -492,9 +604,12 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
         const wasReady = connectionReady;
 
-        if (activeSocket === socket) {
+        const wasActiveSocket = activeSocket === socket;
+
+        if (wasActiveSocket) {
           activeSocket = undefined;
           connectionReady = false;
+          rejectAllClientCalls(new Error('The Live View connection closed before the server call completed.'));
         }
 
         cleanup();
@@ -649,6 +764,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() => {
+        rejectAllClientCalls(new Error('The browser Live View session was closed.'));
         root?.unmount();
         root = undefined;
 
@@ -678,8 +794,12 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
       store,
       transport,
       syncBindingRegistry,
+      onServerCallResult: handleClientCallResult,
       onError: reportError,
     });
+
+    const unsubscribeServerCallStore = store.subscribe(rejectStaleClientCalls);
+    yield* Scope.addFinalizer(scope, Effect.sync(unsubscribeServerCallStore));
 
     const initialSocket = yield* openWebSocketWithRetry(webSocketUrl, sockets);
 
@@ -693,6 +813,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
         bootstrapScriptContent,
         clientComponentResolver: options.clientComponentResolver,
         onEvent: (message: ClientEventMessage) => transport.send(message),
+        onServerCall: callServerCapability,
         syncBindingRegistry,
         onSyncBindingError: reportSyncError,
         onSyncStateCommit: handleSyncStateCommit,
