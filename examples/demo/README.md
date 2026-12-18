@@ -1,6 +1,15 @@
 # React Live View demo
 
-The demo demonstrates the three `useSyncReducer` sharing scopes using server-owned React components:
+The demo demonstrates Session-scoped navigation alongside the three `useSyncReducer` sharing scopes using server-owned React components:
+
+| Navigation feature | Demo behavior |
+| --- | --- |
+| `Link` | Navigate between Overview, Projects, and Settings without a full page reload. |
+| `useLocation` | Select the server-rendered page from the current pathname. |
+| `useNavigate` | The Overview page includes a server-side navigation button to Settings. |
+| Browser history | Use back and forward, or reload `/projects` directly to verify the initial URL. |
+
+This is a navigation primitive demo, not a route-matching library: the example switches on `pathname` directly.
 
 | Scope | Demo feature | Expected behavior |
 | --- | --- | --- |
@@ -16,7 +25,7 @@ From the repository root:
 pnpm --filter @react-live-view/example-demo dev
 ```
 
-Open the Vite URL in two tabs. Change the workspace in one tab (the other tab remains unchanged), change the timezone (both tabs converge), and send a chat message (both tabs receive it).
+Open the Vite URL in two tabs. Try the Overview, Projects, and Settings links, use browser back/forward, and open `/projects` directly. Then change the workspace in one tab (the other tab remains unchanged), change the timezone (both tabs converge), and send a chat message (both tabs receive it).
 
 To see the difference between user and application scope, open the demo in a separate browser profile or a private/incognito window:
 

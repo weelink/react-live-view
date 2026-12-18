@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate, useSyncReducer } from '@react-live-view/runtime';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 
 import { TimezoneSelector } from './TimezoneSelector.js';
 import type { TimeZone } from './timeZones.js';
@@ -10,7 +10,7 @@ type TimeZoneAction = {
   readonly timeZone: TimeZone;
 };
 
-const timeZoneReducer = (state: TimeZone, action: TimeZoneAction): TimeZone => {
+const timeZoneReducer = (_state: TimeZone, action: TimeZoneAction): TimeZone => {
   switch (action.type) {
     case 'select':
       return action.timeZone;
@@ -22,7 +22,7 @@ type WorkspaceAction = {
   readonly workspace: Workspace;
 };
 
-const workspaceReducer = (state: Workspace, action: WorkspaceAction): Workspace => {
+const workspaceReducer = (_state: Workspace, action: WorkspaceAction): Workspace => {
   switch (action.type) {
     case 'select':
       return action.workspace;
@@ -100,7 +100,7 @@ function App() {
     year: 'numeric',
   }).format(date);
 
-  const sendMessage = (event: FormEvent<HTMLFormElement>) => {
+  const sendMessage = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = draft.trim();
 
@@ -133,123 +133,207 @@ function App() {
           </header>
 
           <nav aria-label="Main navigation" className="mb-8 flex flex-wrap items-center justify-center gap-3">
-            <Link to="/" aria-current={pathname === '/' ? 'page' : undefined} className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>Overview</Link>
-            <Link to="/projects" aria-current={pathname === '/projects' ? 'page' : undefined} className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/projects' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>Projects</Link>
-            <Link to="/settings" aria-current={pathname === '/settings' ? 'page' : undefined} className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/settings' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>Settings</Link>
+            <Link
+              to="/"
+              {...(pathname === '/' ? { 'aria-current': 'page' as const } : {})}
+              className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}
+            >
+              Overview
+            </Link>
+            <Link
+              to="/projects"
+              {...(pathname === '/projects' ? { 'aria-current': 'page' as const } : {})}
+              className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/projects' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}
+            >
+              Projects
+            </Link>
+            <Link
+              to="/settings"
+              {...(pathname === '/settings' ? { 'aria-current': 'page' as const } : {})}
+              className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/settings' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}
+            >
+              Settings
+            </Link>
           </nav>
 
           {pathname === '/projects' ? (
             <section className="rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
               <h2 className="text-xl font-semibold">Projects</h2>
               <p className="mt-2 text-slate-600">This page is selected on the server from the current Session URL.</p>
-              <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">Try browser back and forward, or reload this URL directly. The initial request URL selects this page before the first render.</p>
+              <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+                Try browser back and forward, or reload this URL directly. The initial request URL selects this page
+                before the first render.
+              </p>
             </section>
           ) : pathname === '/settings' ? (
             <section className="rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
               <h2 className="text-xl font-semibold">Settings</h2>
               <p className="mt-2 text-slate-600">A server-rendered destination selected by pathname.</p>
               <div className="mt-5 max-w-sm">
-                <TimezoneSelector timeZone={timeZone} onSelect={(value) => void dispatchTimeZone({ type: 'select', timeZone: value })} />
+                <TimezoneSelector
+                  timeZone={timeZone}
+                  onSelect={(value) => void dispatchTimeZone({ type: 'select', timeZone: value })}
+                />
               </div>
             </section>
           ) : (
             <>
               <div className="mb-5 flex justify-center">
-                <button type="button" onClick={() => navigate('/settings')} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Navigate to Settings from the server</button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings')}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+                >
+                  Navigate to Settings from the server
+                </button>
               </div>
               <div className="grid gap-6 lg:grid-cols-2">
-            <section className="flex flex-col items-center rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
-              <h2 className="mb-6 text-lg font-semibold">Server-rendered clock</h2>
+                <section className="flex flex-col items-center rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+                  <h2 className="mb-6 text-lg font-semibold">Server-rendered clock</h2>
 
-              <svg viewBox="0 0 200 200" role="img" aria-label={`The time is ${time}`} className="h-56 w-56">
-                <circle cx="100" cy="100" r="94" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
-                {Array.from({ length: 60 }, (_, index) => index * 6).map((angle) => {
-                  const major = angle % 30 === 0;
-                  return (
+                  <svg viewBox="0 0 200 200" role="img" aria-label={`The time is ${time}`} className="h-56 w-56">
+                    <circle cx="100" cy="100" r="94" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+                    {Array.from({ length: 60 }, (_, index) => index * 6).map((angle) => {
+                      const major = angle % 30 === 0;
+                      return (
+                        <line
+                          key={angle}
+                          x1="100"
+                          y1={major ? 12 : 14}
+                          x2="100"
+                          y2={major ? 23 : 19}
+                          stroke={major ? '#334155' : '#94a3b8'}
+                          strokeWidth={major ? 2.5 : 1}
+                          transform={`rotate(${angle} 100 100)`}
+                        />
+                      );
+                    })}
                     <line
-                      key={angle}
                       x1="100"
-                      y1={major ? 12 : 14}
+                      y1="100"
                       x2="100"
-                      y2={major ? 23 : 19}
-                      stroke={major ? '#334155' : '#94a3b8'}
-                      strokeWidth={major ? 2.5 : 1}
-                      transform={`rotate(${angle} 100 100)`}
+                      y2="59"
+                      stroke="#172033"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      transform={`rotate(${hourAngle} 100 100)`}
                     />
-                  );
-                })}
-                <line x1="100" y1="100" x2="100" y2="59" stroke="#172033" strokeWidth="6" strokeLinecap="round" transform={`rotate(${hourAngle} 100 100)`} />
-                <line x1="100" y1="100" x2="100" y2="38" stroke="#475569" strokeWidth="4" strokeLinecap="round" transform={`rotate(${minuteAngle} 100 100)`} />
-                <line x1="100" y1="112" x2="100" y2="27" stroke="#dc2626" strokeWidth="1.5" strokeLinecap="round" transform={`rotate(${secondAngle} 100 100)`} />
-                <circle cx="100" cy="100" r="4" fill="#dc2626" />
-              </svg>
+                    <line
+                      x1="100"
+                      y1="100"
+                      x2="100"
+                      y2="38"
+                      stroke="#475569"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                      transform={`rotate(${minuteAngle} 100 100)`}
+                    />
+                    <line
+                      x1="100"
+                      y1="112"
+                      x2="100"
+                      y2="27"
+                      stroke="#dc2626"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      transform={`rotate(${secondAngle} 100 100)`}
+                    />
+                    <circle cx="100" cy="100" r="4" fill="#dc2626" />
+                  </svg>
 
-              <p className="mt-5 text-4xl font-semibold tabular-nums">{time}</p>
-              <p className="mt-1 text-sm text-slate-500">{formattedDate}</p>
-              <p className="mt-3 rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">{timeZone}</p>
-            </section>
+                  <p className="mt-5 text-4xl font-semibold tabular-nums">{time}</p>
+                  <p className="mt-1 text-sm text-slate-500">{formattedDate}</p>
+                  <p className="mt-3 rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
+                    {timeZone}
+                  </p>
+                </section>
 
-            <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-              <h2 className="mb-4 text-lg font-semibold">Reducer scopes</h2>
+                <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+                  <h2 className="mb-4 text-lg font-semibold">Reducer scopes</h2>
 
-              <div className="mb-5 rounded-xl border border-slate-200 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-medium">Browser scope</h3>
-                  <span className="rounded-full bg-sky-50 px-2 py-1 text-xs text-sky-700">This tab only</span>
-                </div>
-                <label htmlFor="workspace" className="mt-3 block text-sm text-slate-600">Selected workspace</label>
-                <select
-                  id="workspace"
-                  value={workspace}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value as Workspace;
-                    void dispatchWorkspace({ type: 'select', workspace: value });
-                  }}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  {workspaces.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                </select>
-                <p className="mt-2 text-xs text-slate-500">Open this page in another tab: its workspace starts independently.</p>
-              </div>
+                  <div className="mb-5 rounded-xl border border-slate-200 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="font-medium">Browser scope</h3>
+                      <span className="rounded-full bg-sky-50 px-2 py-1 text-xs text-sky-700">This tab only</span>
+                    </div>
+                    <label htmlFor="workspace" className="mt-3 block text-sm text-slate-600">
+                      Selected workspace
+                    </label>
+                    <select
+                      id="workspace"
+                      value={workspace}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value as Workspace;
+                        void dispatchWorkspace({ type: 'select', workspace: value });
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {workspaces.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-2 text-xs text-slate-500">
+                      Open this page in another tab: its workspace starts independently.
+                    </p>
+                  </div>
 
-              <div className="mb-5 rounded-xl border border-slate-200 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-medium">User scope</h3>
-                  <span className="rounded-full bg-violet-50 px-2 py-1 text-xs text-violet-700">Same user, all tabs</span>
-                </div>
-                <div className="mt-3">
-                  <TimezoneSelector
-                    timeZone={timeZone}
-                    onSelect={(value) => void dispatchTimeZone({ type: 'select', timeZone: value })}
-                  />
-                </div>
-              </div>
+                  <div className="mb-5 rounded-xl border border-slate-200 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="font-medium">User scope</h3>
+                      <span className="rounded-full bg-violet-50 px-2 py-1 text-xs text-violet-700">
+                        Same user, all tabs
+                      </span>
+                    </div>
+                    <div className="mt-3">
+                      <TimezoneSelector
+                        timeZone={timeZone}
+                        onSelect={(value) => void dispatchTimeZone({ type: 'select', timeZone: value })}
+                      />
+                    </div>
+                  </div>
 
-              <div className="rounded-xl border border-slate-200 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-medium">Application scope</h3>
-                  <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs text-emerald-700">All users and tabs</span>
-                </div>
-                <div className="mt-3 max-h-48 space-y-2 overflow-y-auto" aria-live="polite">
-                  {messages.length === 0 ? (
-                    <p className="text-sm text-slate-500">No messages yet. Send one to share it with every open Session.</p>
-                  ) : messages.map((message) => (
-                    <p key={message.id} className="rounded-lg bg-slate-50 px-3 py-2 text-sm">{message.text}</p>
-                  ))}
-                </div>
-                <form onSubmit={sendMessage} className="mt-4 flex gap-2">
-                  <label htmlFor="chat-message" className="sr-only">Message</label>
-                  <input
-                    id="chat-message"
-                    value={draft}
-                    onChange={(event) => setDraft(event.currentTarget.value)}
-                    placeholder="Write a shared message…"
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <button type="submit" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white">Send</button>
-                </form>
-              </div>
-            </section>
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="font-medium">Application scope</h3>
+                      <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs text-emerald-700">
+                        All users and tabs
+                      </span>
+                    </div>
+                    <div className="mt-3 max-h-48 space-y-2 overflow-y-auto" aria-live="polite">
+                      {messages.length === 0 ? (
+                        <p className="text-sm text-slate-500">
+                          No messages yet. Send one to share it with every open Session.
+                        </p>
+                      ) : (
+                        messages.map((message) => (
+                          <p key={message.id} className="rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                            {message.text}
+                          </p>
+                        ))
+                      )}
+                    </div>
+                    <form onSubmit={sendMessage} className="mt-4 flex gap-2">
+                      <label htmlFor="chat-message" className="sr-only">
+                        Message
+                      </label>
+                      <input
+                        id="chat-message"
+                        value={draft}
+                        onChange={(event) => setDraft(event.currentTarget.value)}
+                        placeholder="Write a shared message…"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white"
+                      >
+                        Send
+                      </button>
+                    </form>
+                  </div>
+                </section>
               </div>
             </>
           )}
