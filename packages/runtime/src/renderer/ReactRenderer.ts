@@ -1,7 +1,7 @@
 import { createElement, type ReactNode } from 'react';
 import ReactReconciler from 'react-reconciler';
 import type { RemoteEventPayload } from '../protocol/RemoteEventSchema.js';
-import { LocationStoreContext } from '../navigation/LocationContext.js';
+import { LocationStoreContext, NavigationCommandContext } from '../navigation/LocationContext.js';
 import type { LocationStore } from '../navigation/LocationStore.js';
 import type { ReducerBindingRegistryService } from '../sync-reducer/ReducerBindingRegistry.js';
 import { SyncReducerRuntimeContext } from '../sync-reducer/SyncReducerRuntimeContext.js';
@@ -64,6 +64,9 @@ export interface ReactRendererOptions {
 
   /** The Session-owned browser location store. */
   readonly locationStore?: LocationStore;
+
+  /** Sends a navigation command to the browser attached to this Session. */
+  readonly onNavigate?: (to: string, replace?: boolean) => void;
 
   /** Receives synchronized state changes after a successful React commit. */
   readonly onSyncStateCommit?: (commit: SyncBindingCommit<unknown>) => void;
@@ -195,6 +198,10 @@ export const createReactRenderer = (options: ReactRendererOptions = {}): ReactRe
 
     if (options.locationStore !== undefined) {
       renderedElement = createElement(LocationStoreContext.Provider, { value: options.locationStore }, renderedElement);
+    }
+
+    if (options.onNavigate !== undefined) {
+      renderedElement = createElement(NavigationCommandContext.Provider, { value: options.onNavigate }, renderedElement);
     }
 
     if (syncBindingRuntime !== undefined) {
