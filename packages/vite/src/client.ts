@@ -340,7 +340,7 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
       return;
     }
 
-    const anchor = target.closest('a[href]');
+    const anchor = target.closest('a[data-rlv-link][href]');
     if (!(anchor instanceof HTMLAnchorElement) || anchor.target !== '' || anchor.hasAttribute('download')) {
       return;
     }
