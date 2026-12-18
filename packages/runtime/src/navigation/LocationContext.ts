@@ -20,3 +20,22 @@ export const useLocation = (): BrowserLocation => {
 
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 };
+
+/** @internal */
+export const NavigationCommandContext = createContext<((to: string, replace?: boolean) => void) | null>(null);
+
+/**
+ * Returns a function that asks the browser to navigate within the current Session.
+ *
+ * The browser performs the History API operation and reports the resulting
+ * location back to the server before the location store changes.
+ */
+export const useNavigate = (): ((to: string, options?: { readonly replace?: boolean }) => void) => {
+  const navigate = useContext(NavigationCommandContext);
+
+  if (navigate === null) {
+    throw new Error('useNavigate must be used inside a React Live View Session.');
+  }
+
+  return (to, options) => navigate(to, options?.replace);
+};
