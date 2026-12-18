@@ -327,7 +327,10 @@ export class SessionManager extends Context.Service<
             })
           );
 
-        const create = (userId: string | null = null, initialLocation: BrowserLocation = { pathname: '/', search: '' }) =>
+        const create = (
+          userId: string | null = null,
+          initialLocation: BrowserLocation = { pathname: '/', search: '' }
+        ) =>
           Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               const id = makeSessionId();
@@ -348,7 +351,9 @@ export class SessionManager extends Context.Service<
 
               const session = yield* Effect.onExit(
                 restore(
-                  Scope.provide(sessionScope)(factory.make(id, userId, userReducerBindings, applicationReducerBindings, initialLocation))
+                  Scope.provide(sessionScope)(
+                    factory.make(id, userId, userReducerBindings, applicationReducerBindings, initialLocation)
+                  )
                 ),
                 (exit) => (Exit.isFailure(exit) ? Scope.close(sessionScope, exit) : Effect.void)
               );
