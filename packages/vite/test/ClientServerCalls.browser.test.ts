@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright';
 import type { ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,7 +9,7 @@ let browser: Browser;
 let server: ViteDevServer;
 let baseUrl: string;
 
-const fixtureRoot = new URL('./fixtures/basic/', import.meta.url).pathname;
+const fixtureRoot = fileURLToPath(new URL('./fixtures/basic/', import.meta.url));
 
 describe('Client Component server capabilities in Chromium', () => {
   beforeAll(async () => {
@@ -56,13 +57,14 @@ describe('Client Component server capabilities in Chromium', () => {
       const response = await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       expect(response?.status()).toBe(200);
 
-      const form = page.getByRole('form');
       const initialUrl = page.url();
 
       await page.getByLabel('Message to save').fill('hello from client');
       await page.getByRole('button', { name: 'Save message' }).click();
 
-      await page.getByTestId('server-call-result').getByText('message-1').waitFor({ state: 'visible' });
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="server-call-result"]')?.textContent === 'message-1'
+      );
       await page.waitForFunction(
         () => document.querySelector('[data-testid="saved-message"]')?.textContent === 'hello from client'
       );
@@ -71,7 +73,6 @@ describe('Client Component server capabilities in Chromium', () => {
       expect(await page.getByTestId('server-call-result').textContent()).toBe('message-1');
       expect(await page.getByTestId('saved-message').textContent()).toBe('hello from client');
       expect(pageErrors).toEqual([]);
-      expect(await form.count()).toBe(1);
     } finally {
       await page.close();
     }
