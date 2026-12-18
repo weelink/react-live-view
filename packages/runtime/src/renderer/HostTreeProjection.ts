@@ -1,5 +1,11 @@
 import { type ComponentType, createElement, Fragment, type ReactNode, useEffect, useState } from 'react';
-import type { ElementNodeSnapshot, HostNodeSnapshot, HostTreeSnapshot } from './HostTreeSnapshot.js';
+import type {
+  ClientComponentNodeSnapshot,
+  ElementNodeSnapshot,
+  HostNodeSnapshot,
+  HostTreeSnapshot,
+  SerializableValue,
+} from './HostTreeSnapshot.js';
 /**
  * Creates browser event-handler props for one Host Tree element.
  */
@@ -17,12 +23,18 @@ export type HostNodeEventHandlerFactory = (node: ElementNodeSnapshot) => Readonl
  */
 export type ClientComponentResolver = (componentId: string) => Promise<ComponentType<Record<string, unknown>>>;
 
+/** Creates callable browser proxies for the capabilities granted to one Client Component. */
+export type ClientComponentServerMethodFactory = (
+  node: ClientComponentNodeSnapshot
+) => Readonly<Record<string, (...args: readonly SerializableValue[]) => Promise<SerializableValue>>>;
+
 type ClientComponentType = ComponentType<Record<string, unknown>>;
 
 interface ClientComponentProjectionProps {
   readonly node: Extract<HostNodeSnapshot, { readonly type: 'client-component' }>;
   readonly createEventHandlers?: HostNodeEventHandlerFactory;
   readonly clientComponentResolver?: ClientComponentResolver;
+  readonly createServerMethods?: ClientComponentServerMethodFactory;
   readonly includeNodeId: boolean;
 }
 
@@ -61,7 +73,8 @@ export const projectHostTreeDocument = (
   snapshot: HostTreeSnapshot,
   bootstrapScriptContent: string,
   createEventHandlers?: HostNodeEventHandlerFactory,
-  clientComponentResolver?: ClientComponentResolver
+  clientComponentResolver?: ClientComponentResolver,
+  createServerMethods?: ClientComponentServerMethodFactory
 ): ReactNode => {
   const [htmlNode] = snapshot.root;
 
@@ -93,14 +106,16 @@ export const projectHostTreeDocument = (
   const body = createElement(
     'body',
     bodyNode.props,
-    ...bodyNode.children.map((node) => projectDocumentNode(node, createEventHandlers, clientComponentResolver)),
+    ...bodyNode.children.map((node) =>
+      projectDocumentNode(node, createEventHandlers, clientComponentResolver, createServerMethods)
+    ),
     bootstrapScript
   );
 
   return createElement(
     'html',
     htmlNode.props,
-    projectDocumentNode(headNode, createEventHandlers, clientComponentResolver),
+    projectDocumentNode(headNode, createEventHandlers, clientComponentResolver, createServerMethods),
     body
   );
 };
@@ -132,8 +147,9 @@ export const projectHostNodeSnapshot = (
 const projectDocumentNode = (
   node: HostNodeSnapshot,
   createEventHandlers?: HostNodeEventHandlerFactory,
-  clientComponentResolver?: ClientComponentResolver
-): ReactNode => projectNode(node, createEventHandlers, clientComponentResolver, true);
+  clientComponentResolver?: ClientComponentResolver,
+  createServerMethods?: ClientComponentServerMethodFactory
+): ReactNode => projectNode(node, createEventHandlers, clientComponentResolver, createServerMethods, true);
 
 /**
  * Projects a Host Tree node with optional document-specific metadata.
@@ -148,6 +164,7 @@ const projectNode = (
   node: HostNodeSnapshot,
   createEventHandlers: HostNodeEventHandlerFactory | undefined,
   clientComponentResolver: ClientComponentResolver | undefined,
+  createServerMethods: ClientComponentServerMethodFactory | undefined,
   includeNodeId: boolean
 ): ReactNode => {
   if (node.type === 'text') {
@@ -160,6 +177,7 @@ const projectNode = (
       node,
       createEventHandlers,
       clientComponentResolver,
+      createServerMethods,
       includeNodeId,
     });
   }
@@ -181,7 +199,9 @@ const projectNode = (
   return createElement(
     node.tagName,
     props,
-    ...node.children.map((child) => projectNode(child, createEventHandlers, clientComponentResolver, includeNodeId))
+    ...node.children.map((child) =>
+      projectNode(child, createEventHandlers, clientComponentResolver, createServerMethods, includeNodeId)
+    )
   );
 };
 
@@ -199,6 +219,7 @@ const ClientComponentProjection = ({
   node,
   createEventHandlers,
   clientComponentResolver,
+  createServerMethods,
   includeNodeId,
 }: ClientComponentProjectionProps): ReactNode => {
   const [loaded, setLoaded] = useState<LoadedClientComponent>();
@@ -229,14 +250,22 @@ const ClientComponentProjection = ({
   }, [node.componentId, clientComponentResolver]);
 
   const children = node.children.map((child) =>
-    projectNode(child, createEventHandlers, clientComponentResolver, includeNodeId)
+    projectNode(child, createEventHandlers, clientComponentResolver, createServerMethods, includeNodeId)
   );
 
   if (loaded?.componentId !== node.componentId) {
     return createElement(Fragment, null, ...children);
   }
 
-  const component = createElement(loaded.component, node.props, createElement(Fragment, null, ...children));
+  const server = createServerMethods?.(node) ?? {};
+  const component = createElement(
+    loaded.component,
+    {
+      ...node.props,
+      server,
+    },
+    createElement(Fragment, null, ...children)
+  );
 
   return component;
 };
