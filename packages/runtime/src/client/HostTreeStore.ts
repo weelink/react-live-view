@@ -10,12 +10,14 @@ import {
   remove,
   updateEvents,
   updateProps,
+  updateServerMethods,
   updateText,
 } from '../renderer/HostTree.js';
 import { createHostTreeSnapshot } from '../renderer/HostTreeSnapshot.js';
 
 const ROOT_PARENT_ID = 'root';
 const remoteEventPlaceholder = (): void => undefined;
+const remoteServerMethodPlaceholder = (): void => undefined;
 
 /** Result of applying a Host Tree snapshot or commit. */
 export type HostTreeApplyResult =
@@ -204,6 +206,7 @@ const toSubtree = (node: HostNodeSnapshot): HostSubtree => {
         componentId: node.componentId,
       },
       events: {},
+      serverMethods: Object.fromEntries((node.serverMethods ?? []).map((method) => [method, remoteServerMethodPlaceholder])),
       children: node.children.map(toSubtree),
     };
   }
@@ -267,6 +270,14 @@ const applyMutation = (tree: ReturnType<typeof makeHostTree>, mutation: HostTree
           tree,
           node.id,
           Object.fromEntries(mutation.events.map((event) => [event.propName, remoteEventPlaceholder]))
+        );
+      }
+
+      if (mutation.serverMethods !== undefined) {
+        updateServerMethods(
+          tree,
+          node.id,
+          Object.fromEntries(mutation.serverMethods.map((method) => [method, remoteServerMethodPlaceholder]))
         );
       }
 
