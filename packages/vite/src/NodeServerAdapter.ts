@@ -497,8 +497,14 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
     }
 
     const sessionId = url.searchParams.get('sessionId');
+    const clientId = url.searchParams.get('clientId');
 
     if (sessionId === null || sessionId.length === 0) {
+      rejectUpgrade(socket, 400, 'Bad Request');
+      return;
+    }
+
+    if (clientId === null || clientId.length === 0 || clientId.length > 128) {
       rejectUpgrade(socket, 400, 'Bad Request');
       return;
     }
@@ -516,7 +522,7 @@ export const createNodeServerAdapter = async (options: NodeServerAdapterOptions)
       const socket = createWebSocketSocket(webSocket);
 
       void handler
-        .connectSocket(sessionId, socket)
+        .connectSocket(sessionId, clientId, socket)
         .then(() => {
           // connectSocket resolves after the Session connection Fiber has
           // acquired the Effect reader, so it is now safe to resume ws input.

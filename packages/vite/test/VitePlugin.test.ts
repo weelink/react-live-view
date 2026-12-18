@@ -339,7 +339,9 @@ describe('React Live View Vite plugin', () => {
 
     expect(clickBinding).toBeDefined();
 
-    const socket = new WebSocket(`${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`);
+    const socket = new WebSocket(
+      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}&clientId=vite-plugin-test-client`
+    );
 
     try {
       // Register the message listener before opening the connection so the
@@ -408,7 +410,7 @@ describe('React Live View Vite plugin', () => {
     });
     const bootstrap = readBootstrap(await documentResponse.text());
     const socket = new WebSocket(
-      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`
+      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}&clientId=vite-plugin-test-client`
     );
 
     try {
@@ -460,7 +462,9 @@ describe('React Live View Vite plugin', () => {
 
     expect(clickBinding).toBeDefined();
 
-    const socket = new WebSocket(`${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`);
+    const socket = new WebSocket(
+      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}&clientId=vite-plugin-test-client`
+    );
 
     const click = (): void => {
       socket.send(
@@ -593,7 +597,7 @@ describe('React Live View Vite plugin', () => {
     });
     const bootstrap = readBootstrap(await documentResponse.text());
     const socket = new WebSocket(
-      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`
+      `${webSocketBaseUrl}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}&clientId=vite-plugin-test-client`
     );
 
     try {

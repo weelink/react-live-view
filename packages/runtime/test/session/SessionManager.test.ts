@@ -1,12 +1,50 @@
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from 'effect';
-import { describe, expect, it } from 'vitest';
+import { act, createElement, useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Session } from '../../src/session/Session.js';
 import { SessionFactory } from '../../src/session/SessionFactory.js';
 import type { SessionId } from '../../src/session/SessionId.js';
 import { SessionManager } from '../../src/session/SessionManager.js';
+import { useSyncReducer } from '../../src/sync-reducer/useSyncReducer.js';
 
 const makeTestSession = (id: SessionId): Session => ({ id }) as Session;
+
+interface DuplicateSessionProbe {
+  readonly userCount: number;
+  readonly applicationCount: number;
+  readonly dispatchUser: (action: 'increment') => Promise<void>;
+  readonly dispatchApplication: (action: 'increment') => Promise<void>;
+}
+
+const duplicateSessionProbes: DuplicateSessionProbe[] = [];
+let nextDuplicateSessionProbe = 0;
+
+const increment = (state: number, _action: 'increment'): number => state + 1;
+
+const DuplicateSessionApp = () => {
+  const [index] = useState(() => nextDuplicateSessionProbe++);
+  const [userCount, dispatchUser] = useSyncReducer(increment, 10, 'user', {
+    id: 'duplicate-tab-user-counter',
+  });
+  const [applicationCount, dispatchApplication] = useSyncReducer(
+    increment,
+    20,
+    'application',
+    { id: 'duplicate-tab-application-counter' }
+  );
+
+  duplicateSessionProbes[index] = {
+    userCount,
+    applicationCount,
+    dispatchUser,
+    dispatchApplication,
+  };
+
+  return createElement('span', null, `User: ${userCount}; Application: ${applicationCount}`);
+};
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('SessionManager', () => {
   it('creates and retrieves sessions', async () => {
@@ -33,6 +71,184 @@ describe('SessionManager', () => {
     if (Option.isSome(result.first)) {
       expect(result.first.value.id).toBe(result.firstId);
     }
+  });
+
+  it('gives duplicated browser runtimes independent Sessions while preserving their user identity', async () => {
+    const createdUsers: (string | null)[] = [];
+    const render = vi.fn();
+
+    const factoryLayer = Layer.succeed(
+      SessionFactory,
+      SessionFactory.of({
+        make: (id, userId) =>
+          Effect.sync(() => {
+            createdUsers.push(userId);
+            return {
+              id,
+              renderer: { render },
+            } as unknown as Session;
+          }),
+      })
+    );
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        const documentId = yield* manager.create('visitor-123');
+
+        yield* manager.render(documentId);
+
+        const firstTabResult = yield* manager.resolveClientSession(documentId, 'tab-one');
+        const duplicatedTabResult = yield* manager.resolveClientSession(documentId, 'tab-two');
+        const duplicatedTabReconnectResult = yield* manager.resolveClientSession(documentId, 'tab-two');
+
+        if (Option.isNone(firstTabResult) || Option.isNone(duplicatedTabResult) || Option.isNone(duplicatedTabReconnectResult)) {
+          return yield* Effect.fail(new Error('A browser runtime did not resolve to an active Session.'));
+        }
+
+        const firstTabId = firstTabResult.value;
+        const duplicatedTabId = duplicatedTabResult.value;
+        const duplicatedTabReconnectId = duplicatedTabReconnectResult.value;
+
+        const firstTab = yield* manager.get(firstTabId);
+        const duplicatedTab = yield* manager.get(duplicatedTabId);
+
+        // Expiring one tab must not discard the document's identity group
+        // while another tab is still alive. The expired tab must not silently
+        // get a new runtime when it attempts to reconnect.
+        yield* manager.close(firstTabId);
+        const expiredTabReconnect = yield* manager.resolveClientSession(documentId, 'tab-one');
+        const duplicatedTabAfterSiblingClose = yield* manager.resolveClientSession(documentId, 'tab-two');
+
+        return {
+          documentId,
+          firstTabId,
+          duplicatedTabId,
+          duplicatedTabReconnectId,
+          expiredTabReconnect,
+          duplicatedTabAfterSiblingClose,
+          firstTab,
+          duplicatedTab,
+        };
+      }).pipe(
+        Effect.provide(
+          SessionManager.layerWithFactory(factoryLayer, {
+            initialConnectionMs: 10_000,
+            disconnectedMs: 10_000,
+          })
+        )
+      )
+    );
+
+    const result = await Effect.runPromise(program);
+
+    expect(result.firstTabId).toBe(result.documentId);
+    expect(result.duplicatedTabId).not.toBe(result.firstTabId);
+    expect(result.duplicatedTabReconnectId).toBe(result.duplicatedTabId);
+    expect(Option.isNone(result.expiredTabReconnect)).toBe(true);
+    expect(result.duplicatedTabAfterSiblingClose).toEqual(Option.some(result.duplicatedTabId));
+    expect(Option.isSome(result.firstTab)).toBe(true);
+    expect(Option.isSome(result.duplicatedTab)).toBe(true);
+    expect(createdUsers).toEqual(['visitor-123', 'visitor-123']);
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps user and application reducer scopes shared across duplicated tab Sessions', async () => {
+    duplicateSessionProbes.length = 0;
+    nextDuplicateSessionProbe = 0;
+
+    const program = Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        const documentId = yield* manager.create('user-one');
+
+        yield* Effect.tryPromise({
+          try: async () => {
+            await act(async () => {
+              await Effect.runPromise(manager.render(documentId));
+            });
+          },
+          catch: (error) => error,
+        });
+
+        const firstTabId = yield* manager.resolveClientSession(documentId, 'tab-one');
+        const duplicatedTabId = yield* Effect.tryPromise({
+          try: async () => {
+            let id: SessionId | undefined;
+
+            await act(async () => {
+              const resolved = await Effect.runPromise(manager.resolveClientSession(documentId, 'tab-two'));
+              if (Option.isSome(resolved)) {
+                id = resolved.value;
+              }
+            });
+
+            if (id === undefined) {
+              throw new Error('The duplicated browser runtime did not receive a Session.');
+            }
+
+            return id;
+          },
+          catch: (error) => error,
+        });
+
+        const otherUserId = yield* manager.create('user-two');
+        yield* Effect.tryPromise({
+          try: async () => {
+            await act(async () => {
+              await Effect.runPromise(manager.render(otherUserId));
+            });
+          },
+          catch: (error) => error,
+        });
+
+        expect(Option.isSome(firstTabId)).toBe(true);
+        expect(duplicatedTabId).toBeTruthy();
+        expect(otherUserId).toBeTruthy();
+        expect(duplicateSessionProbes.map(({ userCount, applicationCount }) => [userCount, applicationCount])).toEqual([
+          [10, 20],
+          [10, 20],
+          [10, 20],
+        ]);
+
+        const firstTab = duplicateSessionProbes[0]!;
+        yield* Effect.tryPromise({
+          try: async () => {
+            await act(async () => {
+              await firstTab.dispatchUser('increment');
+            });
+          },
+          catch: (error) => error,
+        });
+
+        expect(duplicateSessionProbes.map(({ userCount }) => userCount)).toEqual([11, 11, 10]);
+
+        const duplicatedTab = duplicateSessionProbes[1]!;
+        yield* Effect.tryPromise({
+          try: async () => {
+            await act(async () => {
+              await duplicatedTab.dispatchApplication('increment');
+            });
+          },
+          catch: (error) => error,
+        });
+
+        return duplicateSessionProbes.map(({ userCount, applicationCount }) => [userCount, applicationCount]);
+      }).pipe(
+        Effect.provide(
+          SessionManager.layerWithFactory(SessionFactory.layer, {
+            initialConnectionMs: 10_000,
+            disconnectedMs: 10_000,
+          }, DuplicateSessionApp)
+        )
+      )
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toEqual([
+      [11, 21],
+      [11, 21],
+      [10, 21],
+    ]);
   });
 
   it('identifies only the latest connection token as current', async () => {

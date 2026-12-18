@@ -238,7 +238,7 @@ describe('Node production server adapter', () => {
       }
 
       const connectedSocket = new WebSocket(
-        `ws://127.0.0.1:${address.port}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}`
+        `ws://127.0.0.1:${address.port}/__rlv/ws?sessionId=${encodeURIComponent(bootstrap.sessionId)}&clientId=node-adapter-test-client`
       );
       socket = connectedSocket;
 

@@ -66,7 +66,9 @@ export interface DocumentHandler {
   /**
    * Handles an incoming document request.
    *
-   * A new Session is created for each successful GET request.
+   * A bootstrap Session is created for each successful GET request. The
+   * first browser runtime claims that Session; duplicated browser runtimes
+   * receive independent Sessions while reusing the document bootstrap data.
    *
    * @param request The incoming Web Standard request.
    * @returns The HTTP response containing the rendered document.
@@ -77,11 +79,12 @@ export interface DocumentHandler {
    * Attaches an Effect Socket directly to an existing Session.
    *
    * @param sessionId The Session identifier from the document bootstrap payload.
+   * @param clientId The browser runtime identifier retained across reconnects.
    * @param socket The accepted Effect Socket.
    * @returns A Promise that resolves after the connection has been attached.
    * @internal
    */
-  readonly connectSocket: (sessionId: string, socket: Socket.Socket) => Promise<void>;
+  readonly connectSocket: (sessionId: string, clientId: string, socket: Socket.Socket) => Promise<void>;
 
   /**
    * Replaces the application component used by this handler.
@@ -263,8 +266,19 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
     return runtime.runPromise(program);
   };
 
-  const connectSocket = (sessionId: string, socket: Socket.Socket): Promise<void> =>
-    runtime.runPromise(connectionHandler.connectSocket(sessionId as SessionId, socket));
+  const connectSocket = (sessionId: string, clientId: string, socket: Socket.Socket): Promise<void> =>
+    runtime.runPromise(
+      Effect.gen(function* () {
+        const manager = yield* SessionManager;
+        const clientSessionId = yield* manager.resolveClientSession(sessionId as SessionId, clientId);
+
+        const targetSessionId = Option.isSome(clientSessionId)
+          ? clientSessionId.value
+          : (sessionId as SessionId);
+
+        yield* connectionHandler.connectSocket(targetSessionId, socket);
+      })
+    );
 
   const updateApp = (App: ComponentType): Promise<void> =>
     runtime.runPromise(

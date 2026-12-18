@@ -54,6 +54,27 @@ interface BootstrapPayload {
 const RETRY_DELAYS = [250, 500, 1_000, 2_000] as const;
 const MAX_PROTOCOL_MESSAGE_BYTES = 1_048_576;
 const MAX_BUFFERED_AMOUNT_BYTES = 1_048_576;
+/**
+ * Returns an identifier for this JavaScript browser runtime.
+ *
+ * The identifier lives on the Window rather than in the bootstrap HTML,
+ * cookies or sessionStorage. A duplicated tab gets a new Window and therefore
+ * a new identifier, while HMR and WebSocket reconnects in the same tab reuse it.
+ */
+const getClientInstanceId = (): string => {
+  const clientWindow = window as Window & { __reactLiveViewClientInstanceId?: string };
+
+  if (clientWindow.__reactLiveViewClientInstanceId === undefined) {
+    const randomBytes = new Uint8Array(16);
+    window.crypto.getRandomValues(randomBytes);
+
+    clientWindow.__reactLiveViewClientInstanceId = Array.from(randomBytes, (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+  }
+
+  return clientWindow.__reactLiveViewClientInstanceId;
+};
 
 const browserInfo = (message: string): void => {
   console.info(`%c🟢 [react-live-view] %c${message}`, 'color: #16a34a; font-weight: bold', 'color: inherit');
@@ -133,13 +154,15 @@ const readBootstrapPayload = (): BootstrapPayload => {
  *
  * @param path The configured WebSocket endpoint path.
  * @param sessionId The Session identifier from the bootstrap payload.
+ * @param clientId The browser runtime identifier used to distinguish duplicated tabs.
  * @returns An absolute WebSocket URL.
  */
-const createWebSocketUrl = (path: string, sessionId: string): string => {
+const createWebSocketUrl = (path: string, sessionId: string, clientId: string): string => {
   const url = new URL(path, window.location.href);
 
   url.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('sessionId', sessionId);
+  url.searchParams.set('clientId', clientId);
 
   return url.toString();
 };
@@ -271,7 +294,8 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
   const store = new HostTreeStore(bootstrap.hostTree);
 
   const webSocketPath = options.webSocketPath ?? '/__rlv/ws';
-  const webSocketUrl = createWebSocketUrl(webSocketPath, bootstrap.sessionId);
+  const clientId = getClientInstanceId();
+  const webSocketUrl = createWebSocketUrl(webSocketPath, bootstrap.sessionId, clientId);
 
   const scope = Scope.makeUnsafe();
   const sockets = new Set<WebSocket>();

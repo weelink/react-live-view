@@ -95,7 +95,7 @@ describe('DocumentHandler Session retention', () => {
 
       const sessionId = await getSessionId(response!);
 
-      await handler.connectSocket(sessionId, firstTransport.socket);
+      await handler.connectSocket(sessionId, 'retention-test-client', firstTransport.socket);
 
       expect(firstTransport.isClosed()).toBe(false);
       await vi.waitFor(() => expect(firstTransport.sent).toHaveLength(1));
@@ -164,7 +164,7 @@ describe('DocumentHandler Session retention', () => {
       });
       expect(() => firstTransport.emitError(new Error('Late WebSocket error.'))).not.toThrow();
 
-      await handler.connectSocket(sessionId, secondTransport.socket);
+      await handler.connectSocket(sessionId, 'retention-test-client', secondTransport.socket);
 
       expect(secondTransport.isClosed()).toBe(false);
       await vi.waitFor(() => expect(secondTransport.sent).toHaveLength(1));

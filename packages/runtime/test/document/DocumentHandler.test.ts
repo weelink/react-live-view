@@ -121,7 +121,7 @@ describe('Document handler lifecycle', () => {
         readonly sessionId: string;
       };
 
-      await handler.connectSocket(bootstrap.sessionId, transport.socket);
+      await handler.connectSocket(bootstrap.sessionId, 'document-handler-test-client', transport.socket);
 
       await vi.waitFor(() => expect(transportMessages).toHaveLength(1));
       expect(JSON.parse(transportMessages[0]!)).toMatchObject({
