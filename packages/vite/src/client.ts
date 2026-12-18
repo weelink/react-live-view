@@ -597,12 +597,14 @@ export const startBrowserSession = async (options: BrowserSessionOptions = {}): 
 
         const wasReady = connectionReady;
 
-        if (activeSocket === socket) {
+        const wasActiveSocket = activeSocket === socket;
+
+        if (wasActiveSocket) {
           activeSocket = undefined;
           connectionReady = false;
+          rejectAllClientCalls(new Error('The Live View connection closed before the server call completed.'));
         }
 
-        rejectAllClientCalls(new Error('The Live View connection closed before the server call completed.'));
         cleanup();
 
         if (event !== undefined) {
