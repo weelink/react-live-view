@@ -36,6 +36,8 @@ interface ActiveConnection {
 
 type ErrorReporter = (message: string, error: unknown) => void;
 
+const MAX_PROTOCOL_MESSAGE_BYTES = 1_048_576;
+
 const createBindingRegisterMessage = (binding: SyncBindingLifecycle): SyncBindingRegisterMessage => {
   const snapshot = binding.getSnapshot();
 
@@ -186,6 +188,16 @@ export class SessionFactory extends Context.Service<
 
               if (!encoded.ok) {
                 reportError('A Client Component server capability returned a non-serializable result.', encoded.error);
+                sendClientCallError(active, callId);
+                return;
+              }
+
+              const resultBytes = new TextEncoder().encode(encoded.value).byteLength;
+              if (resultBytes > MAX_PROTOCOL_MESSAGE_BYTES) {
+                reportError(
+                  'A Client Component server capability returned a result that exceeds the protocol message limit.',
+                  new Error(`The result exceeds ${MAX_PROTOCOL_MESSAGE_BYTES} bytes.`)
+                );
                 sendClientCallError(active, callId);
                 return;
               }
