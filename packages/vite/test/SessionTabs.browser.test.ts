@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright';
-import { createServer, type Plugin, type ViteDevServer } from 'vite';
+import { type Plugin, type ViteDevServer } from 'vite';
+import { createIsolatedViteTestServer } from './createIsolatedViteTestServer.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import reactLiveView from '../src/index.js';
 
@@ -73,7 +74,7 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
   beforeAll(async () => {
     browser = await chromium.launch();
 
-    server = await createServer({
+    server = await createIsolatedViteTestServer({
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
