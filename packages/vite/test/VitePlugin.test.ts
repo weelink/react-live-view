@@ -2,10 +2,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { createServer, type ViteDevServer } from 'vite';
+import { type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import reactLiveView from '../src/index.js';
+import { createIsolatedViteTestServer } from './createIsolatedViteTestServer.js';
 
 interface HostEventSnapshot {
   readonly id: string;
@@ -197,7 +198,7 @@ describe('React Live View Vite plugin', () => {
       await writeFile(fixtureAppPath, originalAppSource, 'utf8');
     }
 
-    server = await createServer({
+    server = await createIsolatedViteTestServer({
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
@@ -627,7 +628,7 @@ describe('React Live View Vite plugin', () => {
 
     expect(updatedSource).not.toBe(originalSource);
 
-    const fallbackServer = await createServer({
+    const fallbackServer = await createIsolatedViteTestServer({
       configFile: false,
       root: fixtureRoot,
       logLevel: 'silent',
