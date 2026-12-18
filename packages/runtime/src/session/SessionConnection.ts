@@ -1,6 +1,7 @@
 import type { Effect } from 'effect';
 
 import type {
+  ClientCallResultMessage,
   HostTreeCommitMessage,
   HostTreeSnapshotMessage,
   NavigationCommandMessage,
@@ -11,6 +12,7 @@ import type {
 
 /** A server-to-client message sent through an active Session connection. */
 export type SessionServerMessage =
+  | ClientCallResultMessage
   | HostTreeCommitMessage
   | HostTreeSnapshotMessage
   | NavigationCommandMessage
