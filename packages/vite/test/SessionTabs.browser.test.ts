@@ -82,8 +82,8 @@ describe('React Live View duplicated browser tabs in Chromium', () => {
       // when the test server is created and torn down alongside other Vite tests.
       optimizeDeps: {
         noDiscovery: true,
-        // Keep React Refresh pre-bundled: its browser entry relies on CJS interop.
-        include: ['react-refresh/runtime'],
+        // Keep the browser runtime's CommonJS packages pre-bundled for ESM interop.
+        include: ['react', 'react-dom/client', 'react-refresh/runtime'],
       },
       plugins: [
         duplicateDocumentPlugin(),
