@@ -99,6 +99,7 @@ Positive tests are insufficient for a distributed runtime. Include negative cove
 - Old connection closing after a replacement is active.
 - Full inbound/outbound queues and Session mailbox overflow.
 - Reconnect after retention expiry.
+- Expiry of a duplicated-tab Session while the original bootstrap Session remains active; the stale client must be rejected and must never attach to the original tab's Session.
 - Anonymous use of user-scoped reducer state.
 - Reducer exception and queue capacity exhaustion.
 - Client Component export removed/changed in an HMR update.
