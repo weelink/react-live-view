@@ -167,12 +167,20 @@ const snapshotClientComponentNode = (
 
   const serializedProps = serializeProps(props);
   const children = node.children.map((childId) => snapshotNode(tree, childId, visited));
+  const serverMethods = Object.keys(node.serverMethods ?? {}).sort();
+
+  for (const method of serverMethods) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(method)) {
+      throw new HostTreeSnapshotError(`Client component "${node.id}" has an invalid server method name.`);
+    }
+  }
 
   return Object.freeze({
     id: node.id,
     type: 'client-component',
     componentId,
     props: serializedProps,
+    ...(serverMethods.length > 0 ? { serverMethods: Object.freeze(serverMethods) } : {}),
     children: Object.freeze(children),
   });
 };
