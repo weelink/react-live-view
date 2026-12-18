@@ -1,8 +1,11 @@
 import { createElement, type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 
-import type { HostTreeSnapshot } from '../protocol/HostTreeSchema.js';
+import type { HostTreeSnapshot, SerializableValue } from '../protocol/HostTreeSchema.js';
 import type { ClientEventMessage } from '../protocol/MessageSchema.js';
-import { type ClientComponentResolver, projectHostTreeDocument } from '../renderer/HostTreeProjection.js';
+import {
+  type ClientComponentResolver,
+  projectHostTreeDocument,
+} from '../renderer/HostTreeProjection.js';
 import type { SyncBindingCommit } from '../sync-state/SyncBinding.js';
 import type { SyncBindingId } from '../sync-state/SyncBindingId.js';
 import type { SyncBindingRegistryService } from '../sync-state/SyncBindingRegistry.js';
@@ -26,6 +29,13 @@ export interface HostTreeViewProps {
 
   /** Sends browser events to the server runtime. */
   readonly onEvent: (message: ClientEventMessage) => void;
+
+  /** Invokes a server capability granted to a projected Client Component. */
+  readonly onServerCall?: (
+    nodeId: string,
+    method: string,
+    args: readonly SerializableValue[]
+  ) => Promise<SerializableValue>;
 
   /**
    * Resolves stable client component identifiers.
@@ -65,6 +75,7 @@ export const HostTreeView = ({
   serverSnapshot,
   bootstrapScriptContent,
   onEvent,
+  onServerCall,
   clientComponentResolver,
   syncBindingRegistry,
   onSyncBindingError,
@@ -85,6 +96,23 @@ export const HostTreeView = ({
     [onEvent]
   );
 
+  const createServerMethods = useCallback(
+    (node: (typeof snapshot.root)[number] & { readonly type: 'client-component' }) =>
+      Object.fromEntries(
+        (node.serverMethods ?? []).map((method) => [
+          method,
+          (...args: readonly SerializableValue[]) => {
+            if (onServerCall === undefined) {
+              return Promise.reject(new Error('Server capability calls are not available in this browser runtime.'));
+            }
+
+            return onServerCall(node.id, method, args);
+          },
+        ])
+      ),
+    [onServerCall]
+  );
+
   const runtimeValue = useMemo(
     () => ({
       role: 'replica' as const,
@@ -101,7 +129,8 @@ export const HostTreeView = ({
     snapshot,
     bootstrapScriptContent,
     createEventHandlers,
-    clientComponentResolver
+    clientComponentResolver,
+    createServerMethods
   );
 
   return createElement(
