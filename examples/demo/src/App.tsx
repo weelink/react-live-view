@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Link, useLocation, useNavigate, useSyncReducer } from '@react-live-view/runtime';
 import { useEffect, useState } from 'react';
 
@@ -307,7 +308,7 @@ function App() {
                             throw new Error('Message cannot be empty.');
                           }
 
-                          const id = String(Date.now());
+                          const id = randomUUID();
                           await dispatchChat({
                             type: 'message/sent',
                             message: { id, text },
