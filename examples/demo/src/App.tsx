@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { Link, useLocation, useNavigate, useSyncReducer } from '@react-live-view/runtime';
 import { useEffect, useState } from 'react';
 
 import { TimezoneSelector } from './TimezoneSelector.js';
+import { ChatComposer } from './ChatComposer.js';
 import type { TimeZone } from './timeZones.js';
 
 type Workspace = 'overview' | 'projects' | 'activity';
@@ -68,7 +70,6 @@ function App() {
   const [messages, dispatchChat] = useSyncReducer(chatReducer, [], 'application', {
     id: 'demo:chat',
   });
-  const [draft, setDraft] = useState('');
   const [date, setDate] = useState(() => new Date());
 
   useEffect(() => {
@@ -99,21 +100,6 @@ function App() {
     month: 'long',
     year: 'numeric',
   }).format(date);
-
-  const sendMessage = (event: React.SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const text = draft.trim();
-
-    if (text.length === 0) {
-      return;
-    }
-
-    void dispatchChat({
-      type: 'message/sent',
-      message: { id: String(Date.now()), text },
-    });
-    setDraft('');
-  };
 
   return (
     <html lang="en">
@@ -314,24 +300,23 @@ function App() {
                         ))
                       )}
                     </div>
-                    <form onSubmit={sendMessage} className="mt-4 flex gap-2">
-                      <label htmlFor="chat-message" className="sr-only">
-                        Message
-                      </label>
-                      <input
-                        id="chat-message"
-                        value={draft}
-                        onChange={(event) => setDraft(event.currentTarget.value)}
-                        placeholder="Write a shared message…"
-                        className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                      />
-                      <button
-                        type="submit"
-                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white"
-                      >
-                        Send
-                      </button>
-                    </form>
+                    <ChatComposer
+                      server={{
+                        submit: async (draft: string) => {
+                          const text = draft.trim();
+                          if (text.length === 0) {
+                            throw new Error('Message cannot be empty.');
+                          }
+
+                          const id = randomUUID();
+                          await dispatchChat({
+                            type: 'message/sent',
+                            message: { id, text },
+                          });
+                          return { id };
+                        },
+                      }}
+                    />
                   </div>
                 </section>
               </div>

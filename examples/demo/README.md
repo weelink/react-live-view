@@ -2,6 +2,8 @@
 
 The demo demonstrates Session-scoped navigation alongside the three `useSyncReducer` sharing scopes using server-owned React components:
 
+The application-scope chat composer is a browser Client Component. It owns its draft and form interaction locally, then calls the explicit `server.submit` capability to publish a message through the server-owned application-scoped reducer. The returned message ID is shown in the browser after the server commit completes. This demonstrates a real Client Component → server capability round trip without moving the shared chat state into the browser.
+
 | Navigation feature | Demo behavior |
 | --- | --- |
 | `Link` | Navigate between Overview, Projects, and Settings without a full page reload. |
