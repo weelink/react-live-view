@@ -290,6 +290,14 @@ export const createSessionConnectionHandler = <R>(
                     break;
                   }
 
+                  case 'client-call': {
+                    if (lease !== undefined) {
+                      yield* session.dispatchServerCall(message, lease);
+                    }
+
+                    break;
+                  }
+
                   case 'request-host-tree-snapshot': {
                     if (lease !== undefined) {
                       yield* Effect.try({
