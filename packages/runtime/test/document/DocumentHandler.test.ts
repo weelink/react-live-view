@@ -2,6 +2,7 @@ import { act, createElement, useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDocumentHandler } from '../../src/document/DocumentHandler.js';
+import { useLocation } from '../../src/navigation/LocationContext.js';
 import { createTestTransport } from '../transport/TestSocket.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,6 +44,37 @@ const UpdatedHmrApp = () =>
   );
 
 describe('Document handler lifecycle', () => {
+  it('renders the initial request pathname and query through useLocation', async () => {
+    const LocationApp = () => {
+      const location = useLocation();
+
+      return createElement(
+        'html',
+        null,
+        createElement('head', null),
+        createElement('body', null, createElement('main', null, location.pathname + location.search))
+      );
+    };
+
+    const handler = createDocumentHandler({ App: LocationApp });
+
+    try {
+      let response: Response | undefined;
+
+      await act(async () => {
+        response = await handler.fetch(new Request('http://localhost/users/42?tab=activity'));
+      });
+
+      expect(response?.status).toBe(200);
+      expect(await response!.text()).toContain('/users/42?tab=activity');
+    } finally {
+      await act(async () => {
+        await handler.dispose();
+      });
+    }
+  });
+
+
   it('returns a complete HTML document with bootstrap data and disposes its Session', async () => {
     effectMounted = false;
     effectCleanupCalled = false;
