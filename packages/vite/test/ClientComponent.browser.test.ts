@@ -3,9 +3,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright';
 import { type ViteDevServer } from 'vite';
-import { createIsolatedViteTestServer } from './createIsolatedViteTestServer.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import reactLiveView from '../src/index.js';
+import { createIsolatedViteTestServer } from './createIsolatedViteTestServer.js';
 
 let browser: Browser;
 let server: ViteDevServer;
