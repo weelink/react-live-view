@@ -1,4 +1,4 @@
-import { useSyncReducer } from '@react-live-view/runtime';
+import { Link, useLocation, useNavigate, useSyncReducer } from '@react-live-view/runtime';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { TimezoneSelector } from './TimezoneSelector.js';
@@ -59,6 +59,8 @@ const workspaces: readonly { value: Workspace; label: string }[] = [
  * - application: chat messages, shared by all Sessions of this app.
  */
 function App() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [workspace, dispatchWorkspace] = useSyncReducer(workspaceReducer, 'overview', 'browser');
   const [timeZone, dispatchTimeZone] = useSyncReducer(timeZoneReducer, 'Europe/Amsterdam', 'user', {
     id: 'demo:timezone',
@@ -130,7 +132,32 @@ function App() {
             <p className="mt-3 text-slate-600">One React model, three reducer sharing scopes.</p>
           </header>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <nav aria-label="Main navigation" className="mb-8 flex flex-wrap items-center justify-center gap-3">
+            <Link to="/" aria-current={pathname === '/' ? 'page' : undefined} className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>Overview</Link>
+            <Link to="/projects" aria-current={pathname === '/projects' ? 'page' : undefined} className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/projects' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>Projects</Link>
+            <Link to="/settings" aria-current={pathname === '/settings' ? 'page' : undefined} className={`rounded-lg px-4 py-2 text-sm font-medium ${pathname === '/settings' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>Settings</Link>
+          </nav>
+
+          {pathname === '/projects' ? (
+            <section className="rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+              <h2 className="text-xl font-semibold">Projects</h2>
+              <p className="mt-2 text-slate-600">This page is selected on the server from the current Session URL.</p>
+              <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">Try browser back and forward, or reload this URL directly. The initial request URL selects this page before the first render.</p>
+            </section>
+          ) : pathname === '/settings' ? (
+            <section className="rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+              <h2 className="text-xl font-semibold">Settings</h2>
+              <p className="mt-2 text-slate-600">A server-rendered destination selected by pathname.</p>
+              <div className="mt-5 max-w-sm">
+                <TimezoneSelector timeZone={timeZone} onSelect={(value) => void dispatchTimeZone({ type: 'select', timeZone: value })} />
+              </div>
+            </section>
+          ) : (
+            <>
+              <div className="mb-5 flex justify-center">
+                <button type="button" onClick={() => navigate('/settings')} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Navigate to Settings from the server</button>
+              </div>
+              <div className="grid gap-6 lg:grid-cols-2">
             <section className="flex flex-col items-center rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
               <h2 className="mb-6 text-lg font-semibold">Server-rendered clock</h2>
 
@@ -223,7 +250,9 @@ function App() {
                 </form>
               </div>
             </section>
-          </div>
+              </div>
+            </>
+          )}
 
           <footer className="mt-auto pt-10 text-center text-sm text-slate-500">Made possible by React Live View</footer>
         </main>
