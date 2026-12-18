@@ -98,7 +98,9 @@ The Window property is significant:
 
 The server-side SessionManager resolves this pair. The first client ID associated with a document group claims the Session created during the HTTP GET. If another client ID arrives from the same document bootstrap, the manager creates and renders a new Session with the same trusted user identity and initial location. That new Session has its own React root, Fiber tree, renderer and Host Tree. The user/application reducer registries remain shared within the same DocumentHandler.
 
-The mapping is protected against concurrent claims. The current implementation also bounds the number of browser Sessions created from one document bootstrap (128). A reconnect with an existing client ID resolves to its already-created Session if that Session is still active. If it has expired, the server reports an expired Session rather than silently manufacturing a new one for that client ID.
+The mapping is protected against concurrent claims. The current implementation also bounds the number of browser Sessions created from one document bootstrap (128). A reconnect with an existing client ID resolves to its already-created Session if that Session is still active. At the SessionManager level, a known client ID whose Session has expired resolves to no Session and is not remapped to a newly created one.
+
+**Open implementation gap:** DocumentHandler.connectSocket currently falls back to the original document Session ID when client-session resolution returns no Session. If a duplicated tab's Session expires while the original bootstrap Session is still active, this fallback appears capable of targeting the original tab's Session. The SessionManager unit tests prove the mapping behavior, but the complete expired-duplicate WebSocket path is not covered. The intended invariant is that an expired browser client must be rejected; it must never be attached to a sibling tab's Session. Add an end-to-end regression test and remove/replace the ambiguous fallback before relying on this edge case.
 
 ## 6. WebSocket upgrade and attachment
 
