@@ -1,5 +1,16 @@
 # @react-live-view/vite
 
+## 0.1.0
+
+### Minor Changes
+
+- 57693ed: Add Session-scoped URL synchronization with browser and server navigation hooks.
+
+### Patch Changes
+
+- Updated dependencies [57693ed]
+  - @react-live-view/runtime@0.1.0
+
 ## 0.0.9
 
 ### Patch Changes
