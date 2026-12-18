@@ -89,6 +89,8 @@ export interface ClientComponentNodeSnapshot {
   readonly type: 'client-component';
   readonly componentId: string;
   readonly props: SerializableProps;
+  /** Names of the server capabilities granted by the rendering server component. */
+  readonly serverMethods?: readonly string[];
   readonly children: readonly HostNodeSnapshot[];
 }
 
@@ -113,6 +115,7 @@ export const HostNodeSnapshotSchema: Schema.Codec<HostNodeSnapshot> = Schema.Uni
     type: Schema.Literal('client-component'),
     componentId: Schema.String,
     props: Schema.Record(Schema.String, SerializableValueSchema),
+    serverMethods: Schema.optionalKey(Schema.Array(Schema.String)),
     children: Schema.Array(Schema.suspend((): Schema.Codec<HostNodeSnapshot> => HostNodeSnapshotSchema)),
   }),
 ]);
