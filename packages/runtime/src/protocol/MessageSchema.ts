@@ -121,6 +121,7 @@ export const UpdateMutationSchema = Schema.Struct({
   set: Schema.Record(Schema.String, SerializableValueSchema),
   remove: Schema.Array(Schema.String),
   events: Schema.optionalKey(Schema.Array(EventBindingSchema)),
+  serverMethods: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 /** Replaces the value of an existing text node. */
