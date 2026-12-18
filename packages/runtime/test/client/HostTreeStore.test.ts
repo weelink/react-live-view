@@ -229,4 +229,47 @@ describe('HostTreeStore', () => {
     expect(store.getRevision()).toBe(0);
     expect(store.getSnapshot()).toEqual(emptySnapshot);
   });
+  it('applies server capability metadata updates to a Client Component snapshot', () => {
+    const initialSnapshot: HostTreeSnapshot = {
+      root: [
+        {
+          id: 'client-1',
+          type: 'client-component',
+          componentId: 'rlv-client:Composer.tsx#default',
+          props: {},
+          serverMethods: ['submit'],
+          children: [],
+        },
+      ],
+    };
+    const store = new HostTreeStore(initialSnapshot);
+
+    expect(store.getSnapshot().root[0]).toMatchObject({
+      type: 'client-component',
+      serverMethods: ['submit'],
+    });
+
+    expect(
+      store.applyCommit(
+        makeCommit(1, [
+          {
+            type: 'update',
+            nodeId: 'client-1',
+            set: {},
+            remove: [],
+            serverMethods: [],
+          },
+        ])
+      )
+    ).toEqual({ status: 'applied' });
+
+    expect(store.getSnapshot().root[0]).toEqual({
+      id: 'client-1',
+      type: 'client-component',
+      componentId: 'rlv-client:Composer.tsx#default',
+      props: {},
+      children: [],
+    });
+  });
+
 });
