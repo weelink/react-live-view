@@ -8,6 +8,8 @@ Client Components can be introduced explicitly using the `"use client"` directiv
 
 The project is inspired by Phoenix LiveView and aims to bring the React component model to server-driven applications.
 
+The [Architecture & Engineering Handbook](docs/handbook/README.md) is the current functional and architectural specification, including the Session/bootstrap lifecycle, React renderer, Client Component boundary, protocol, HMR, state scopes, testing strategy, release process and greenfield delivery plan.
+
 > **Experimental:** APIs and protocol details may change. The framework is not yet recommended for production use.
 
 ## Packages
@@ -229,7 +231,7 @@ The framework is still under active development.
 
 - No first-party router is included. Client-side routing works inside Client Components; server-side route matching and request-aware rendering are not provided. See the [routing guide](docs/guides/routing.md).
 - Multiple simultaneous connections per Session are not supported.
-- Advanced backpressure and operational safeguards are not implemented.
+- Message sizes and internal queues have explicit bounds, but comprehensive production overload management, rate limiting, operational metrics and distributed coordination are not implemented.
 
 ## Architecture
 
