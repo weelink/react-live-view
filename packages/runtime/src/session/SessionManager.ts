@@ -13,6 +13,7 @@ interface ManagedSession {
   readonly session: Session;
   readonly scope: Scope.Closeable;
   readonly userId: string | null;
+  readonly initialLocation: BrowserLocation;
   readonly generation: number;
   readonly connectionToken?: object;
   readonly expiryFiber?: Fiber.Fiber<void, never>;
@@ -368,6 +369,7 @@ export class SessionManager extends Context.Service<
                   session,
                   scope: sessionScope,
                   userId,
+                  initialLocation,
                   generation: 0,
                 });
 
@@ -402,7 +404,7 @@ export class SessionManager extends Context.Service<
 
                 const candidate: ClientSessionGroup = {
                   userId: bootstrap.userId,
-                  initialLocation: bootstrap.session.location.getSnapshot(),
+                  initialLocation: bootstrap.initialLocation,
                   clients: new Map([[clientId, documentId]]),
                 };
 
