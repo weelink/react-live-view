@@ -1,5 +1,7 @@
 export type { HostTreeSnapshot, SerializableValue } from '../protocol/HostTreeSchema.js';
 export type {
+  ClientCallMessage,
+  ClientCallResultMessage,
   ClientEventMessage,
   SyncBindingProposeMessage,
   SyncBindingPublishMessage,
