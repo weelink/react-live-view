@@ -9,6 +9,7 @@ import {
   remove,
   updateEvents,
   updateProps,
+  updateServerMethods,
   updateText,
 } from './HostTree.js';
 
@@ -196,6 +197,7 @@ const toShallowSubtree = (instance: HostChildInstance): HostSubtree => {
     tagName: instance.tagName,
     props: instance.props,
     events: instance.events,
+    serverMethods: instance.serverMethods,
     children: [],
   };
 };
@@ -239,6 +241,10 @@ const synchronizeNodeData = (tree: HostContainer['tree'], instance: HostChildIns
 
   if (!shallowEqual(current.events, instance.events)) {
     updateEvents(tree, instance.id, instance.events);
+  }
+
+  if (!shallowEqual(current.serverMethods ?? {}, instance.serverMethods)) {
+    updateServerMethods(tree, instance.id, instance.serverMethods);
   }
 };
 
