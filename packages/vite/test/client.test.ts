@@ -303,16 +303,25 @@ describe('startBrowserSession', () => {
       button?.click();
     });
 
-    expect(secondSocket?.sent).toHaveLength(2);
+    expect(secondSocket?.sent).toHaveLength(3);
 
-    const reconcileMessage = JSON.parse(secondSocket?.sent[0] ?? '{}');
+    const locationMessage = JSON.parse(secondSocket?.sent[0] ?? '{}');
+
+    expect(locationMessage).toMatchObject({
+      protocolVersion: 1,
+      type: 'navigation-location',
+      pathname: '/',
+      search: '',
+    });
+
+    const reconcileMessage = JSON.parse(secondSocket?.sent[1] ?? '{}');
 
     expect(reconcileMessage).toMatchObject({
       type: 'sync-binding-reconcile',
       bindings: [],
     });
 
-    const sentMessage = JSON.parse(secondSocket?.sent[1] ?? '{}');
+    const sentMessage = JSON.parse(secondSocket?.sent[2] ?? '{}');
 
     expect(sentMessage).toMatchObject({
       protocolVersion: 1,
