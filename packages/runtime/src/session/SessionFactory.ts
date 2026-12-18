@@ -281,6 +281,21 @@ export class SessionFactory extends Context.Service<
                   applicationReducerBindingRegistry: applicationReducerBindings,
                   userId,
                   locationStore: location,
+                  onNavigate: (to, replace = false) => {
+                    if (!to.startsWith('/') || to.startsWith('//')) {
+                      throw new TypeError('A server navigation target must be an absolute same-origin path.');
+                    }
+
+                    const active = activeConnection;
+                    if (active !== undefined) {
+                      sendToConnection(active, {
+                        protocolVersion: PROTOCOL_VERSION,
+                        type: 'navigation-command',
+                        to,
+                        replace,
+                      });
+                    }
+                  },
                   onCommit: publishCommit,
                   onSyncBindingRegister,
                   onSyncBindingUnregister,
