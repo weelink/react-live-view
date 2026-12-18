@@ -210,7 +210,11 @@ export const createDocumentHandler = (options: DocumentHandlerOptions): Document
         return yield* Effect.fail(new Error('resolveUser must return a non-empty string or null.'));
       }
 
-      const sessionId = yield* manager.create(userId);
+      const requestUrl = new URL(request.url);
+      const sessionId = yield* manager.create(userId, {
+        pathname: requestUrl.pathname,
+        search: requestUrl.search,
+      });
 
       return yield* Effect.onExit(
         Effect.gen(function* () {
